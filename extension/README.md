@@ -36,13 +36,15 @@ name, and a key a Location does not read, are reported where they are
 written. The extension reaches no node, so it suggests no secret's names.
 
 A `.bpmn` file opens in the **Xmip Work Process designer**: a Work Process
-drawn in BPMN 2.0 and saved as standard BPMN 2.0 XML with its diagram, so
-other BPMN tools open it. Add steps from the palette, drag them, connect
+drawn in Business Process Model and Notation (BPMN) 2.0 and saved as
+standard BPMN 2.0 XML with its diagram, so other BPMN tools open it. Add steps from the palette, drag them, connect
 them, and set a step's unit call, batch, Correlation or timer and a
 flow's condition in the properties panel; what keeps the design from
 compiling is shown on its step. **Compile** writes the Work Process unit
 beside the design: the crate a node loads once built, and its `[[modules]]`
-entry.
+entry. The crate takes Xmip's Work Process engine by path, from the Xmip
+working tree `xmip-lsp` was built from, so build it on a machine that holds
+that tree.
 
 The extension is a shell around `xmip-lsp`, a language server that loads the
 runtime's native library and calls the same validation the Xmip desktop tool
@@ -53,4 +55,4 @@ required, at the runtime's library — the full path of
 Nothing is fetched at run time: everything the extension uses is in its
 package.
 
-Source and license: https://github.com/xmip-io/xmip-core-gui-vscode
+Source and license: <https://github.com/xmip-io/xmip-core-gui-vscode>

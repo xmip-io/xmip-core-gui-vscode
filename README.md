@@ -40,9 +40,8 @@ leaves in `target/debug` at the estate's root, the one workspace's build
 directory, or under `CARGO_TARGET_DIR` where that is set (ADR-0016,
 amendment 2026-11-20). The server finds no library on its own: runtime
 discovery is one rule, the .NET surfaces' `RuntimeLibrary`, because a surface
-has to find the runtime before it can call anything in it, and the copy of
-that rule this server kept in Rust went on 2026-09-24 (ADR-0052, amendment of
-that date). The server loads the library the first time a
+has to find the runtime before it can call anything in it (ADR-0052,
+amendment 2026-09-24). The server loads the library the first time a
 document needs validating and tries again on every validation until it
 succeeds, so the runtime may be built after the editor is open.
 
@@ -66,9 +65,10 @@ which `Start-XmipOperationWeb` serves (*We have operations Web, just
 incorporate that*). The command **Xmip: Open Operations** opens it in VS
 Code's own browser view at the address the `xmip.operations.url` setting
 names, the one `Start-XmipOperationWeb -Url` was given, required: the shell
-finds none on its own and draws no page of its own. Every page — the
-cluster, topology, Subscriptions, Event Subscriptions, Dead Messages,
-Secrets and Audit — is the Operations Web's, the same the desktop GUI shows.
+finds none on its own and draws no page of its own. Every view — the
+Monitor, the Dead Message Queue, Instances, Subscriptions, Topology,
+Configuration, Event subscriptions, Audit, Reports and Secrets — is the
+Operations Web's, the same the desktop GUI shows.
 
 ## A Location's settings
 
@@ -86,8 +86,7 @@ technology's own, read through the runtime's `xmip_technology_catalogue_v1`
 declaration refuses — an unknown setting, one for the other side, a wrong
 kind, a required one missing — comes back as the runtime's diagnostics.
 `xmip/technologies` `{ technology? }` answers the catalogue, or one
-technology's declaration, for the Location form the next slice draws
-(`.src/settings.rs`). The runtime's library carries each technology's
+technology's declaration (`.src/settings.rs`); no form asks it yet. The runtime's library carries each technology's
 declaration though no node in the server's process loaded it: every one
 xmip-core-declaration gathers, every transport, so a file Send Location is
 offered `name`, an `aws-s3://` Location `access_key_id` and an
@@ -126,8 +125,8 @@ over `cluster.xmip`:
   *Delete … and the names that stand for it* where anything names it, and
   *Add …* for each list of the entry or table the cursor is in (*Add
   Subscription to …* in an Xmip Application, *Declare a node* at the top);
-  the commands **Xmip: Add to the cluster's xmip.toml**, **Xmip: Rename in
-  the cluster's xmip.toml** and **Xmip: Delete from the cluster's xmip.toml**
+  the commands **Xmip: Add to cluster.xmip**, **Xmip: Rename in
+  cluster.xmip** and **Xmip: Delete from cluster.xmip**
   do the same from a list of every place or entry. A plain delete of
   something still named is refused, naming each reference that holds it.
 - **Validations**: the runtime's report on every change, as before; Ctrl+.
@@ -248,8 +247,9 @@ there instead.
 A Work Process is designed in VS Code and, at the end of the day, is a
 compiled piece executed when called upon (the owner, 2026-10-22; ADR-0066,
 amendment 2026-10-22). A `.bpmn` file opens in the **Xmip Work Process
-designer**, the default editor for it: a BPMN 2.0 diagram, saved as standard
-BPMN 2.0 XML with its BPMN DI, so every other BPMN tool opens what is drawn
+designer**, the default editor for it: a Business Process Model and Notation
+(BPMN) 2.0 diagram, saved as standard BPMN 2.0 XML with its diagram
+interchange (BPMN DI), so every other BPMN tool opens what is drawn
 here and a design drawn elsewhere opens here. The text editor and the
 designer are two views of one document.
 
@@ -267,7 +267,10 @@ and the extension checks nothing itself — and writes the Work Process unit
 beside the design, in a folder of its crate's name: its crate's
 `Cargo.toml` and `src/lib.rs`, built into the library a node loads through
 the module boundary, and `module.toml`, its `[[modules]]` entry for the
-cluster's `cluster.xmip`.
+cluster's `cluster.xmip`. The crate takes `xmip-core-process` by path, from
+the estate's working tree this server was built from (*Building* below), so
+`cargo build` in its folder builds it against the engine that compiled the
+design (ADR-0066, amendment 2026-12-05).
 
 It holds no rule. The webview (`extension/webview/process.ts`, TypeScript
 and SVG) draws what the server sends and forwards what the developer does;
@@ -306,9 +309,7 @@ its nodes' names read from it through the runtime, never written)
 with an Xmip Application added to it — suggestions, definition,
 references, hover, the outline, rename, code actions, each command and
 each quick fix — and ask the designer's exports for the views, a filter's round trip
-and every edit. Until
-2026-09-26 they looked three levels up, where no runtime is, and skipped
-without saying so to anyone who did not read the output.
+and every edit.
 
 The shell is built with no Node.js (the owner, 2026-10-22; ADR-0014,
 amendment 2026-10-22): `Build-XmipService -Extension VsCode`, from the
@@ -322,9 +323,9 @@ by PowerShell into `.local-work/package/vscode`: `extension.vsixmanifest`,
 same way and says SKIPPED where the compiler is absent. The shell is
 TypeScript, checked by its compiler alone — strict, and refusing unused
 code, a missing return, a fallthrough, an unmarked override and an index
-read as present — with no linter: ESLint went on 2026-11-03, because
-`typescript-eslint` held the shell's TypeScript below its latest release and
-the compiler's own checks are the better way (the owner). The estate holds
+read as present — with no linter: `typescript-eslint` held the shell's TypeScript below its
+latest release, and the compiler's own checks are the better way (the
+owner, 2026-11-03). The estate holds
 no hand-written JavaScript (the root's `test/JavaScript.Test.ps1`). VS Code
 runs nothing else, so this shell is the one place it stands, kept to the
 minimum and every package at its latest release (the owner, 2026-11-03).
