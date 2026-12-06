@@ -6,7 +6,8 @@ license.workspace = true
 repository = "https://github.com/xmip-io/xmip-core-gui-vscode"
 description = "The VS Code extension, the developer's face of the configuration tool: a TypeScript shell around a Rust language server that validates a node configuration or an Xmip Application through the ABI (ADR-0014, amendment 2026-09-10) and draws an Application's routes in a designer (ADR-0064). A xmip-core-gui technology."
 publish.workspace = true
-# Links the Xmip mark into xmip-lsp as its Windows icon.
+# Links into xmip-lsp on Windows what it says it is: its icon and its
+# version resource (ADR-0053, amendment 2026-12-06).
 build = ".src/build.rs"
 
 # The substance of this repository is the language server; the TypeScript
@@ -53,6 +54,13 @@ audit-windows-event-log = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 audit-syslog = { workspace = true }
+
+# What xmip-lsp says it is, linked into it by `.src/build.rs`: its words
+# and the bytes of its resource file are xmip-core-node's `executable`, the
+# file written and linked by xmip-core-library-file's `linked`.
+[build-dependencies]
+node = { workspace = true }
+file = { workspace = true }
 
 [dev-dependencies]
 # A test's own temporary folder (`file::temporary`); for the tests only.
