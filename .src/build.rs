@@ -1,15 +1,16 @@
-//! The Xmip mark linked into xmip-lsp as its Windows icon: the resource
-//! the estate's `Sync-XmipEstate -Brand` makes from the mark and copies
-//! here, handed to the MSVC linker beside the objects.
-
-const RESOURCE: &str = ".src/xmip-x.res";
+//! What xmip-lsp says it is, linked into it on Windows in one resource
+//! file: the Xmip icon with the language server's badge, which the estate's
+//! `Sync-XmipEstate -Brand` makes and copies to `.src/icon`, and its version
+//! resource, its description `xmip-core-node`'s `executable` (ADR-0053,
+//! amendment 2026-12-06).
 
 fn main() {
-    println!("cargo:rerun-if-changed={RESOURCE}");
-    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
-    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
-    if let (true, true, Ok(root)) = (windows, msvc, std::env::var("CARGO_MANIFEST_DIR")) {
-        let resource = std::path::Path::new(&root).join(RESOURCE);
-        println!("cargo:rustc-link-arg-bins={}", resource.display());
+    if let Err(problem) = node::executable::linked(
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION"),
+        file::linked::icons(".src/icon"),
+        file::linked::link,
+    ) {
+        panic!("{problem}");
     }
 }
