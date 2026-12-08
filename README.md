@@ -66,8 +66,8 @@ incorporate that*). The command **Xmip: Open Operations** opens it in VS
 Code's own browser view at the address the `xmip.operations.url` setting
 names, the one `Start-XmipOperationWeb -Url` was given, required: the shell
 finds none on its own and draws no page of its own. Every view — the
-Monitor, the Dead Message Queue, Instances, Subscriptions, Topology,
-Configuration, Event subscriptions, Audit, Reports and Secrets — is the
+Monitor, Topology, Instances, Subscriptions, Event subscriptions, the Dead
+Message Queue, Audit, Reports, Configuration and Secrets — is the
 Operations Web's, the same the desktop GUI shows.
 
 ## A Location's settings
