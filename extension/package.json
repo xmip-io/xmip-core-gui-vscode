@@ -1,59 +1,96 @@
 {
   "name": "xmip",
   "displayName": "Xmip",
-  "description": "Validates a cluster's cluster.xmip, its Xmip Applications among its sections, or a Xmip node configuration through the runtime itself, as you edit it; suggests every key and value, looks up definitions and references, creates, renames and deletes entries and fixes what the runtime reports; designs cluster.xmip view by view; draws a Work Process in BPMN 2.0 and compiles it into its unit; and opens the Operations Web, to see what a change does.",
   "version": "0.1.0",
-  "publisher": "IlleNilsson",
-  "icon": "media/xmip-x.png",
-  "license": "AGPL-3.0-or-later",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/xmip-io/xmip-core-gui-vscode"
-  },
-  "engines": {
-    "vscode": "^1.144.0"
-  },
+  "description": "Validates a cluster's cluster.xmip, its Xmip Applications among its sections, or a Xmip node configuration through the runtime itself, as you edit it; suggests every key and value, looks up definitions and references, creates, renames and deletes entries and fixes what the runtime reports; designs cluster.xmip view by view; draws a Work Process in BPMN 2.0 and compiles it into its unit; and opens the Operations Web, to see what a change does.",
   "categories": [
     "Linters",
     "Visualization"
   ],
-  "activationEvents": [
-    "workspaceContains:**/*.xmip",
-    "workspaceContains:**/*.bpmn"
-  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xmip-io/xmip-core-gui-vscode"
+  },
+  "license": "AGPL-3.0-or-later",
+  "publisher": "IlleNilsson",
+  "type": "module",
   "main": "./out/extension.js",
+  "scripts": {
+    "compile": "tsc -p ./ && tsc -p ./webview",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node --test \"out/test/**/*.test.js\""
+  },
   "contributes": {
     "commands": [
       {
         "command": "xmip.validate",
-        "title": "Xmip: Validate node configuration"
+        "title": "Validate node configuration",
+        "category": "Xmip"
       },
       {
         "command": "xmip.openDesigner",
-        "title": "Xmip: Open in the cluster designer"
+        "title": "Open in the cluster designer",
+        "category": "Xmip"
       },
       {
         "command": "xmip.openOperations",
-        "title": "Xmip: Open Operations"
+        "title": "Open Operations",
+        "category": "Xmip"
       },
       {
         "command": "xmip.add",
-        "title": "Xmip: Add to cluster.xmip"
+        "title": "Add to cluster.xmip",
+        "category": "Xmip"
       },
       {
         "command": "xmip.rename",
-        "title": "Xmip: Rename in cluster.xmip"
+        "title": "Rename in cluster.xmip",
+        "category": "Xmip"
       },
       {
         "command": "xmip.delete",
-        "title": "Xmip: Delete from cluster.xmip"
+        "title": "Delete from cluster.xmip",
+        "category": "Xmip"
       }
     ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "xmip.validate",
+          "when": "resourceLangId == xmip"
+        },
+        {
+          "command": "xmip.openDesigner",
+          "when": "resourceLangId == xmip"
+        },
+        {
+          "command": "xmip.add",
+          "when": "resourceLangId == xmip"
+        },
+        {
+          "command": "xmip.rename",
+          "when": "resourceLangId == xmip"
+        },
+        {
+          "command": "xmip.delete",
+          "when": "resourceLangId == xmip"
+        }
+      ]
+    },
     "languages": [
       {
-        "id": "toml",
-        "aliases": ["TOML"],
-        "extensions": [".xmip"]
+        "id": "xmip",
+        "aliases": ["Xmip", "xmip"],
+        "extensions": [".xmip"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "xmip",
+        "scopeName": "source.xmip",
+        "path": "./syntaxes/xmip.tmLanguage.json"
       }
     ],
     "customEditors": [
@@ -84,7 +121,8 @@
         "xmip.server.path": {
           "type": "string",
           "default": "xmip-lsp",
-          "description": "The xmip-lsp executable: a name on PATH or a full path. After a cargo build of xmip-core-gui-vscode it is target/debug/xmip-lsp."
+          "scope": "machine",
+          "description": "The xmip-lsp executable: a name on PATH or a full path. After a cargo build of xmip-core-gui-vscode it is target/debug/xmip-lsp. Set for this computer only, never by a workspace: it names a program the extension starts."
         },
         "xmip.operations.url": {
           "type": "string",
@@ -94,23 +132,43 @@
         "xmip.runtime.library": {
           "type": "string",
           "default": "",
-          "description": "Required. The full path of the runtime's native library that validates, suggests and edits the configuration: xmip_core_operate.dll on Windows, libxmip_core_operate.so on Linux, libxmip_core_operate.dylib on macOS. cargo build leaves it in target/debug at the estate's root. The server looks for none on its own: empty, every validation says where to point it."
+          "scope": "machine",
+          "description": "Required. The full path of the runtime's native library that validates, suggests and edits the configuration: xmip_core_operate.dll on Windows, libxmip_core_operate.so on Linux, libxmip_core_operate.dylib on macOS. cargo build leaves it in target/debug at the estate's root. The server looks for none on its own: empty, every validation says where to point it. Set for this computer only, never by a workspace: the server loads the library it names."
+        },
+        "xmip.trace.server": {
+          "type": "string",
+          "default": "off",
+          "enum": ["off", "messages", "verbose"],
+          "enumDescriptions": [
+            "Nothing of the conversation with xmip-lsp is written.",
+            "Each request, answer and notification is written by its method.",
+            "Each is written with what it carries."
+          ],
+          "description": "How much of the conversation with xmip-lsp the Xmip output channel shows."
         }
       }
     }
   },
-  "scripts": {
-    "compile": "tsc -p ./ && tsc -p ./webview",
-    "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile",
-    "test": "node --test \"out/test/**/*.test.js\""
-  },
   "dependencies": {
-    "vscode-languageclient": "^11.0.0"
+    "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/vscode": "^1.144.0",
+    "@types/node": "^24.19.4",
+    "@types/vscode": "^1.146.0",
     "typescript": "^7.0.2"
+  },
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "icon": "media/xmip-x.png",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode the server and the runtime library are only those this computer's settings name, never a workspace's.",
+      "restrictedConfigurations": [
+        "xmip.server.path",
+        "xmip.runtime.library"
+      ]
+    }
   }
 }

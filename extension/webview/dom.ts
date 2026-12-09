@@ -1,16 +1,22 @@
-// What both parts of the designer's webview draw with: the host to post to,
-// elements made in one call, and the status line. No rule lives here.
+// What both designers' webviews draw with: the host to post to, elements
+// made in one call, the keyboard's way to what is clicked, and the status
+// line. No rule lives here.
 
-interface VsCode {
+/** The part of VS Code's webview API the pages use. */
+interface Host {
   postMessage(message: unknown): void;
+  /** What the page last kept with `setState`, kept while it is hidden. */
+  getState(): unknown;
+  setState(state: unknown): void;
 }
-declare function acquireVsCodeApi(): VsCode;
+declare function acquireVsCodeApi(): Host;
 
-/** The extension host, acquired once for the page. */
+/** The extension host, acquired once for the page and kept in this module. */
 export const host = acquireVsCodeApi();
 
-const SVG = "http://www.w3.org/2000/svg";
+const svgNamespace = "http://www.w3.org/2000/svg";
 
+/** The page's element `id`; the page is the extension's own, so it is there. */
 export function byId(id: string): HTMLElement {
   const found = document.getElementById(id);
   if (found === null) {
@@ -34,8 +40,11 @@ export function html<K extends keyof HTMLElementTagNameMap>(
   return made;
 }
 
-export function svg(tag: string, attributes: Record<string, string | number>): SVGElement {
-  const made = document.createElementNS(SVG, tag);
+export function svg(
+  tag: string,
+  attributes: Readonly<Record<string, string | number>>,
+): SVGElement {
+  const made = document.createElementNS(svgNamespace, tag);
   for (const [name, value] of Object.entries(attributes)) {
     made.setAttribute(name, String(value));
   }
@@ -50,7 +59,7 @@ export function button(label: string, act: () => void): HTMLButtonElement {
 }
 
 export function choice(
-  options: string[],
+  options: readonly string[],
   value: string,
   chose: (value: string) => void,
 ): HTMLSelectElement {
@@ -58,16 +67,24 @@ export function choice(
   for (const option of options) {
     made.append(new Option(option, option, false, option === value));
   }
-  made.addEventListener("change", () => chose(made.value));
+  made.addEventListener("change", () => {
+    chose(made.value);
+  });
   return made;
 }
 
-/** A kind as a person reads it: `send-port-group` is Send Port Group. */
-export function words(kind: string): string {
-  return kind
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+/**
+ * `act` done when Enter or Space is pressed on `element`, the keyboard's way
+ * to what a pointer clicks; the key goes no further.
+ */
+export function keyed(element: SVGElement, act: () => void): void {
+  element.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+      act();
+    }
+  });
 }
 
 /** Say one sentence in the status line; a refusal in the error color. */
@@ -77,7 +94,7 @@ export function tell(sentence: string, refused = false): void {
   said.className = refused ? "refused" : "";
 }
 
-/** An edit to the cluster's file, made by the server. */
+/** An edit to the document, made by the server. */
 export function edit(change: object): void {
   host.postMessage({ type: "edit", edit: change });
 }

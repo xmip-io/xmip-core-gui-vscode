@@ -169,11 +169,12 @@ nav .chosen > button {
   stroke: var(--vscode-focusBorder);
 }
 
-.node:focus {
-  outline: none;
+/* A box reached by the keyboard shows it, in the editor's focus color. */
+.node:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
 }
 
-.node:focus rect {
+.node:focus-visible rect {
   stroke-width: 2;
 }
 

@@ -55,9 +55,12 @@ const fn first_version() -> (u32, u32, u32) {
     (0, 1, 0)
 }
 
-/// A design compiled into its Work Process unit: `{cargo, library,
-/// module}`, the crate's two files and its `[[modules]]` entry
-/// ([`process::generate`]).
+/// A design compiled into its Work Process unit: `{crate, files}`, the
+/// folder the unit is written in, named for its crate, and each file in it
+/// by its path there: the crate's `Cargo.toml` and `src/lib.rs`, and
+/// `module.toml`, its `[[modules]]` entry for `cluster.xmip`
+/// ([`process::generate`]). The extension writes each as it is named and
+/// knows no file of a unit.
 ///
 /// # Errors
 /// The JSON is not a compile's, no format of its name is carried, the
@@ -82,11 +85,15 @@ pub fn compile(design: &str, asked: &str) -> Result<String, String> {
             version: asked.version,
         },
     )?;
+    let files = [
+        ("Cargo.toml", generated.cargo),
+        ("src/lib.rs", generated.library),
+        ("module.toml", generated.module),
+    ]
+    .map(|(path, text)| serde_json::json!({ "path": path, "text": text }));
     serde_json::to_string(&serde_json::json!({
-        "cargo": generated.cargo,
-        "library": generated.library,
-        "module": generated.module,
         "crate": process::generate::crate_name(&asked.module),
+        "files": files,
     }))
     .map_err(|error| error.to_string())
 }
@@ -100,6 +107,15 @@ mod tests {
                           isExecutable=\"true\"><startEvent id=\"S\"/><endEvent id=\"E\"/>\
                           <sequenceFlow id=\"F\" sourceRef=\"S\" targetRef=\"E\"/></process>\
                           </definitions>";
+
+    /// The text of the file a compile answers at `path` in the unit's folder.
+    fn file<'a>(compiled: &'a serde_json::Value, path: &str) -> Option<&'a str> {
+        compiled["files"]
+            .as_array()?
+            .iter()
+            .find(|file| file["path"] == path)?["text"]
+            .as_str()
+    }
 
     #[test]
     fn a_design_is_drawn_edited_and_compiled_to_its_unit() {
@@ -115,16 +131,10 @@ mod tests {
                 .expect("compiled"),
         )
         .expect("JSON");
-        assert!(
-            compiled["library"]
-                .as_str()
-                .is_some_and(|l| l.contains("export_work_process!"))
-        );
-        assert!(
-            compiled["module"]
-                .as_str()
-                .is_some_and(|m| m.contains("offline = true"))
-        );
+        assert!(file(&compiled, "src/lib.rs").is_some_and(|l| l.contains("export_work_process!")));
+        assert!(file(&compiled, "module.toml").is_some_and(|m| m.contains("offline = true")));
+        assert!(file(&compiled, "Cargo.toml").is_some_and(|c| c.contains("[package]")));
+        assert_eq!(compiled["files"].as_array().map(Vec::len), Some(3));
         assert_eq!(compiled["crate"], "orders-flow");
     }
 
@@ -164,8 +174,7 @@ mod tests {
                 .expect("JSON");
         assert_eq!(compiled["crate"], "order-flow");
         assert!(
-            compiled["module"]
-                .as_str()
+            file(&compiled, "module.toml")
                 .is_some_and(|m| m.contains(r#"name = "Order \"flow\"""#)),
             "{compiled}"
         );

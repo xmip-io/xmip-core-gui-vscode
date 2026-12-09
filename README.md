@@ -31,6 +31,13 @@ tells them apart itself. The command **Xmip: Validate node
 configuration** (`xmip/validate` to the server) prints the whole report to the
 Xmip output channel, with the runtime that produced it.
 
+A `.xmip` file is the extension's own language, `xmip`, colored by the TOML
+grammar an installed TOML extension gives (`extension/syntaxes/`, with its
+comments and brackets in `extension/language-configuration.json`): the
+extension starts for a Xmip file, never for every TOML file, a crate's
+`Cargo.toml` among them. Its commands stand in the Command Palette under
+**Xmip**, those that work on a file only while a `.xmip` file is open.
+
 The runtime library is the one the `--runtime <path>` flag names, which the
 extension passes from its `xmip.runtime.library` setting, required (the
 owner, 2026-10-22); with none named, every validation says where to point
@@ -44,6 +51,15 @@ has to find the runtime before it can call anything in it (ADR-0052,
 amendment 2026-09-24). The server loads the library the first time a
 document needs validating and tries again on every validation until it
 succeeds, so the runtime may be built after the editor is open.
+
+`xmip.server.path` and `xmip.runtime.library` are this computer's settings
+(`"scope": "machine"`): a workspace's `.vscode/settings.json` cannot name the
+program the extension starts or the library the server loads, and in
+Restricted Mode neither is taken from a workspace
+(`capabilities.untrustedWorkspaces`, limited). A change to either starts the
+server again; no other setting does. `xmip.trace.server` (`off`, `messages`,
+`verbose`) writes the conversation with the server to the Xmip output
+channel, read by the language client itself.
 
 The server audits through `xmip-core-audit` as `xmip-lsp` (ADR-0062):
 `start` with the library it was told, `stop` with its exit code, a library
@@ -65,7 +81,8 @@ which `Start-XmipOperationWeb` serves (*We have operations Web, just
 incorporate that*). The command **Xmip: Open Operations** opens it in VS
 Code's own browser view at the address the `xmip.operations.url` setting
 names, the one `Start-XmipOperationWeb -Url` was given, required: the shell
-finds none on its own and draws no page of its own. Every view — the
+finds none on its own and draws no page of its own, and without one it says
+so and offers to open the setting. Every view — the
 Monitor, Topology, Instances, Subscriptions, Event subscriptions, the Dead
 Message Queue, Audit, Reports, Configuration and Secrets — is the
 Operations Web's, the same the desktop GUI shows.
@@ -215,15 +232,19 @@ rule.
 
 The webview (`extension/webview/`, vanilla TypeScript and SVG:
 `designer.ts` the navigation and the entries, `routes.ts` the Route view,
-`dom.ts` what both draw with) draws what the server sends and forwards what
-the developer does; `extension/src/designer.ts` carries the messages and
-applies the text edit the server returns; the server's four requests
-(`.src/designer.rs`) each call one of the runtime's section 10 exports,
-which forward to `xmip-core-configure` (`views.rs`, `view_edit.rs`):
+`filter.ts` a filter's rows, `dom.ts` what both designers draw with,
+`kept.ts` what a page keeps while hidden) draws what the server sends and
+forwards what the developer does; `extension/src/designer.ts` carries the
+messages and applies the text edit the server returns, with what both
+designers share (`panel.ts` the page and its wiring, `asking.ts` a request
+and its edit, `requests.ts` each request the extension sends, declared
+once); the server's four requests (`.src/designer.rs`) each call one of the
+runtime's section 10 exports, which forward to `xmip-core-configure`
+(`views.rs`, `view_edit.rs`):
 
 - `xmip/views` — the file as one view per artifact kind, every Xmip
   Application's routes placed by the server from each node's place along
-  the route;
+  the route, each node with what a person calls its kind (`title`);
 - `xmip/filterStructure` and `xmip/filterText` — a filter's line as rows
   and groups, and rows as the line in its canonical form; canonical text
   comes back byte for byte;
@@ -236,12 +257,24 @@ which forward to `xmip-core-configure` (`views.rs`, `view_edit.rs`):
   that read unable to read, or an Application section that read unable to,
   is refused in the reader's words.
 
+A request either designer makes that the server refuses, by the file, the
+design, the runtime or a runtime it cannot reach, is answered as the
+request's result, `{ "refused": "<why>" }`, and the webview says it in its
+status line; only a request the server cannot read is an error
+(`.src/server.rs`).
+
 A developer draws a route by choosing the Xmip Application under Route,
 declaring its ends in the toolbar (a Receive Location and a Send Port, say),
 adding a Subscription that routes to the Send Port, choosing it on the
 canvas, building its filter in the rows and applying it; with a Subscription
 chosen, clicking another Work Process, Send Port Group or Send Port routes it
 there instead.
+
+A page VS Code hides is not kept alive: what is chosen, a filter being
+changed and a name typed and not yet added are kept with the webview's
+`getState` and `setState` (`kept.ts`), the Webview API's preferred way, so
+the page drawn again is where the developer left it. A page drawn again from
+a document that changed starts its typed names empty, as it always has.
 
 ## The Work Process designer
 
@@ -273,8 +306,12 @@ the estate's working tree this server was built from (*Building* below), so
 `cargo build` in its folder builds it against the engine that compiled the
 design (ADR-0066, amendment 2026-12-05).
 
-It holds no rule. The webview (`extension/webview/process.ts`, TypeScript
-and SVG) draws what the server sends and forwards what the developer does;
+It holds no rule. The webview (`extension/webview/`, TypeScript and SVG:
+`process.ts` the page, its palette and canvas, `diagram.ts` the design and
+how each step is drawn, `properties.ts` the properties panel) draws what the
+server sends and forwards what the developer does, from the pointer or the
+keyboard, where Tab reaches the drawing, each step and each flow, and Enter
+does what a click does;
 `extension/src/process.ts` carries the messages, applies the text edit the
 server returns and writes what a compile answers; the server's three
 requests (`.src/process.rs`) are answered by the server itself
@@ -292,8 +329,9 @@ service, never names — forwarding to the design format,
   rest of the design byte for byte, and answered as the one text edit that
   makes it, so the webview never writes XML;
 - `xmip/processCompile` — the design compiled, the format it names or BPMN
-  2.0, into its unit's crate and module entry, or every refusal, the module
-  name's among them.
+  2.0, into its unit: the folder it is written in, named for its crate, and
+  each file there by its path (`Cargo.toml`, `src/lib.rs`, `module.toml`),
+  or every refusal, the module name's among them.
 
 ## Building
 
@@ -317,14 +355,17 @@ amendment 2026-10-22): `Build-XmipService -Extension VsCode`, from the
 estate's PowerShell module, restores the packages it compiles against and
 runs with from `extension/package-lock.json` — each tarball checked against
 the lock's integrity — compiles the shell and its webview (`tsconfig.json`,
-`webview/tsconfig.json`, for the browser) with TypeScript 7's native
-compiler, `prerequisite.toml`'s `[archive.typescript]`, and zips the VSIX
+`webview/tsconfig.json`, for the browser), both ES modules for es2025, the
+year of the extension host's Node.js 24, with TypeScript 7's native compiler, `prerequisite.toml`'s `[archive.typescript]`, and zips the VSIX
 by PowerShell into `.local-work/package/vscode`: `extension.vsixmanifest`,
 `[Content_Types].xml` and `extension/`. No vsce. The landing compiles the
 same way and says SKIPPED where the compiler is absent. The shell is
-TypeScript, checked by its compiler alone — strict, and refusing unused
-code, a missing return, a fallthrough, an unmarked override and an index
-read as present — with no linter: `typescript-eslint` held the shell's TypeScript below its
+TypeScript, written as the root's `doc/governance/typescript-style.md` says
+and checked by its compiler alone — strict, and refusing unused code, a
+missing return, unreachable code, a fallthrough, an unmarked override, an
+index read as present, an optional property set to `undefined`, an index
+signature's key read as a declared one, and syntax that is not erasable —
+with no linter: `typescript-eslint` held the shell's TypeScript below its
 latest release, and the compiler's own checks are the better way (the
 owner, 2026-11-03). The estate holds
 no hand-written JavaScript (the root's `test/JavaScript.Test.ps1`). VS Code
@@ -335,15 +376,18 @@ and no schema, catalogue, icon, font or package is reached for at run time.
 
 Every rule is the Rust server's and tested in Rust. The shell's tests run in
 this repository's CI alone (`.github/workflows/verify.yml`), where Node.js
-lives in a throwaway runner: `npm ci`, `npm run compile` and `npm test`,
-which runs in plain node with the `vscode` API and the
-language client replaced by recording stubs — that activation registers the
-commands and the designer and starts the server from the settings, that the
-designer carries the webview's messages to the server and applies the text
-edit it answers, and that its page reaches nothing online. Locally they are
-SKIPPED. Run with `update`, the same job first raises every package to its
-latest release, a major included, sets `engines.vscode` to the
-`@types/vscode` it installed, writes the lock anew, and hands back
+lives in a throwaway runner, on the extension host's Node.js major: `npm ci`,
+`npm run compile` and `npm test`, which runs in plain node with the `vscode` API and the language client
+served as recording stubs by a module resolve hook (`src/test/hooks.ts`),
+the way VS Code's extension host serves `vscode` to an ES module — that
+activation registers the commands and the designers and starts the server
+from the settings, that each designer carries the webview's messages to the
+server, posts its refusal, applies the text edit it answers and writes the
+files a compile answers, and that its page reaches nothing online. Locally
+they are SKIPPED. Run with `update`, the same job first raises every package
+to its latest release, a major included, but `@types/node`, raised within the
+extension host's Node.js major, sets `engines.vscode` to the newest stable
+VS Code, writes the lock anew, and hands back
 `package.json` and `package-lock.json` as the run's `extension-packages`
 artifact to land; it never pushes.
 

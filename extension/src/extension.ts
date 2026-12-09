@@ -21,41 +21,40 @@ import {
 import { registerCommands } from "./commands.js";
 import { ClusterDesigner, viewType } from "./designer.js";
 import { ProcessDesigner, processViewType } from "./process.js";
-
-/** What `xmip/validate` answers: the runtime's own report, whole. */
-interface Validation {
-  status: number;
-  valid: boolean;
-  report: string;
-  runtime: string;
-}
+import { validate } from "./requests.js";
 
 let client: LanguageClient | undefined;
+
+/**
+ * The settings the server is started with: a change to one starts it again.
+ * The trace is read by the client itself, and the Operations Web address by
+ * its command when it runs.
+ */
+const restarting: readonly string[] = ["xmip.server.path", "xmip.runtime.library"];
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // A log channel: the language client writes its own trace to the channel it
   // is handed, and since vscode-languageclient 10 that is a LogOutputChannel.
   const output = vscode.window.createOutputChannel("Xmip", { log: true });
-  context.subscriptions.push(output);
+  const running = (): LanguageClient | undefined => client;
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("xmip.validate", () => validate(output)),
+    output,
+    vscode.commands.registerCommand("xmip.validate", () => validated(output)),
     vscode.commands.registerCommand("xmip.openDesigner", () => openDesigner()),
     vscode.commands.registerCommand("xmip.openOperations", () => openOperations()),
-    ...registerCommands(() => client),
+    ...registerCommands(running),
     vscode.window.registerCustomEditorProvider(
       viewType,
-      new ClusterDesigner(context.extensionUri, () => client),
-      { webviewOptions: { retainContextWhenHidden: true } },
+      new ClusterDesigner(context.extensionUri, running),
     ),
     vscode.window.registerCustomEditorProvider(
       processViewType,
-      new ProcessDesigner(context.extensionUri, () => client),
-      { webviewOptions: { retainContextWhenHidden: true } },
+      new ProcessDesigner(context.extensionUri, running),
     ),
-    vscode.workspace.onDidChangeConfiguration(async (change) => {
-      if (change.affectsConfiguration("xmip")) {
-        await start(output);
+    vscode.workspace.onDidChangeConfiguration((change) => {
+      if (restarting.some((setting) => change.affectsConfiguration(setting))) {
+        void start(output);
       }
     }),
   );
@@ -63,14 +62,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   await start(output);
 }
 
+/** The running client disposed, its server stopped with it. */
 export async function deactivate(): Promise<void> {
-  await client?.stop();
+  const stopping = client;
   client = undefined;
+  await stopping?.dispose();
 }
 
-/** Start the server from the current settings; stop the one running first. */
+/** Start the server from the current settings; dispose of the one running first. */
 async function start(output: vscode.LogOutputChannel): Promise<void> {
-  await client?.stop();
+  await deactivate();
 
   const settings = vscode.workspace.getConfiguration("xmip");
   const command = settings.get<string>("server.path", "xmip-lsp");
@@ -81,7 +82,7 @@ async function start(output: vscode.LogOutputChannel): Promise<void> {
     args: runtime === "" ? [] : ["--runtime", runtime],
   };
   const options: LanguageClientOptions = {
-    documentSelector: [{ scheme: "file", pattern: "**/*.xmip" }],
+    documentSelector: [{ scheme: "file", language: "xmip" }],
     outputChannel: output,
   };
 
@@ -89,17 +90,20 @@ async function start(output: vscode.LogOutputChannel): Promise<void> {
   await client.start();
 }
 
-/** The command: validate the active document on demand and print the report. */
-async function validate(output: vscode.LogOutputChannel): Promise<void> {
-  const editor = vscode.window.activeTextEditor;
-  if (editor === undefined || client === undefined) {
+/**
+ * The command: validate the active document on demand and print the report.
+ * `xmip/validate` answers a runtime it cannot reach as an error, its contract
+ * (ADR-0028), so that one is caught here and printed as REFUSED.
+ */
+async function validated(output: vscode.LogOutputChannel): Promise<void> {
+  const document = vscode.window.activeTextEditor?.document;
+  if (document === undefined || client === undefined) {
     void vscode.window.showInformationMessage("Xmip: open a node configuration first.");
     return;
   }
 
-  const document = editor.document;
   try {
-    const validation = await client.sendRequest<Validation>("xmip/validate", {
+    const validation = await client.sendRequest(validate, {
       textDocument: { uri: document.uri.toString() },
       text: document.getText(),
     });
@@ -116,14 +120,20 @@ async function validate(output: vscode.LogOutputChannel): Promise<void> {
  * The command: the Operations Web, the operator's pages a node serves, in
  * VS Code's own browser view, so a developer sees what a change does. The
  * address is the setting's, the one Start-XmipOperationWeb was given; the
- * shell finds none on its own and draws no page of its own.
+ * shell finds none on its own and draws no page of its own. Without one, it
+ * says so and offers to open the setting.
  */
 async function openOperations(): Promise<void> {
   const url = vscode.workspace.getConfiguration("xmip").get<string>("operations.url", "");
   if (url === "") {
-    void vscode.window.showInformationMessage(
+    const open = "Open Settings";
+    const chosen = await vscode.window.showInformationMessage(
       "Xmip: set xmip.operations.url to the address Start-XmipOperationWeb serves.",
+      open,
     );
+    if (chosen === open) {
+      await vscode.commands.executeCommand("workbench.action.openSettings", "xmip.operations.url");
+    }
     return;
   }
   await vscode.commands.executeCommand("simpleBrowser.show", url);

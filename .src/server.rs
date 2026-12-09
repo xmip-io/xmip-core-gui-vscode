@@ -245,17 +245,17 @@ impl Server {
         } else {
             match self.runtime() {
                 Ok(runtime) => designer::answer(runtime, method, params, document.as_deref()),
-                Err(reason) => return error(id, RUNTIME_UNAVAILABLE, &reason),
+                Err(reason) => return response(id, &refused(&reason)),
             }
         };
 
         match answered {
             Ok(result) => response(id, &result),
             Err(Unanswered::Params(reason)) => error(id, INVALID_PARAMS, &reason),
-            Err(Unanswered::Refused(reason)) => error(id, REFUSED, &reason),
+            Err(Unanswered::Refused(reason)) => response(id, &refused(&reason)),
             Err(Unanswered::Unavailable(reason)) => {
                 self.failed("design", &reason);
-                error(id, RUNTIME_UNAVAILABLE, &reason)
+                response(id, &refused(&reason))
             }
         }
     }
@@ -365,6 +365,15 @@ fn initialize_result() -> Value {
         "capabilities": capabilities,
         "serverInfo": { "name": NAME, "version": env!("CARGO_PKG_VERSION") },
     })
+}
+
+/// A designer's request refused, by the design, the runtime or a runtime
+/// that cannot be reached, answered as the result the extension reads:
+/// a refusal is an answer the designer expects, never an error the client
+/// throws (the owner, 2026-12-09: *.NET Exceptions might be expensive, try
+/// to avoid them*). A request malformed is still `INVALID_PARAMS`.
+fn refused(reason: &str) -> Value {
+    json!({ "refused": reason })
 }
 
 /// The diagnostics of the document at `uri`, published to the client.
@@ -565,6 +574,31 @@ mod tests {
 
         assert_eq!(out[0]["error"]["code"], RUNTIME_UNAVAILABLE);
         assert_eq!(out[0]["error"]["message"], NOT_NAMED);
+    }
+
+    /// A designer's refusal is its result, never an error: by the design
+    /// format, and by a runtime the server was told none of.
+    #[test]
+    fn a_designer_request_refused_answers_the_refusal_as_its_result() {
+        let (audit, _audit) = audit("refused");
+        let mut target = Server::new(None, audit);
+        let (out, _) = handle(
+            &mut target,
+            &json!({"id": 8, "method": "xmip/process", "params": {"text": "<not-bpmn/>"}}),
+        );
+        assert_eq!(out[0]["id"], 8);
+        assert!(out[0]["error"].is_null(), "{}", out[0]);
+        assert!(
+            out[0]["result"]["refused"]
+                .as_str()
+                .is_some_and(|why| !why.is_empty())
+        );
+
+        let (out, _) = handle(
+            &mut target,
+            &json!({"id": 9, "method": "xmip/views", "params": {"text": "[service]\n"}}),
+        );
+        assert_eq!(out[0]["result"]["refused"], NOT_NAMED);
     }
 
     /// ADR-0062: a runtime that cannot be loaded is audited, and the retry

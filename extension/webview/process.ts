@@ -1,79 +1,61 @@
 // The Work Process designer's webview (ADR-0066, amendment 2026-10-22): a
-// BPMN 2.0 design drawn in SVG from what xmip-lsp answers — events as
+// BPMN 2.0 design drawn in SVG from what xmip-lsp answers (events as
 // circles, tasks as rounded rectangles with a glyph, gateways as diamonds,
-// a subprocess as a dashed frame, flows through their waypoints — with a
-// palette, dragging, connecting and a properties panel. It holds no rule:
-// which kinds exist, where a shape stands, what an edit does to the design
-// and what keeps it from compiling are the server's, and the XML is only
-// ever written there.
+// a subprocess as a dashed frame, flows through their waypoints) with a
+// palette, dragging, connecting and a properties panel (properties.ts). It
+// holds no rule: which kinds exist, where a shape stands, what an edit does
+// to the design and what keeps it from compiling are the server's, and the
+// XML is only ever written there.
 
-import { button, byId, edit, host, html, svg, tell } from "./dom.js";
-
-interface Call {
-  module: string;
-  unit: string;
-  settings: [string, string][];
-}
-interface Shape {
-  id: string;
-  kind: string;
-  name: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  parent: string | null;
-  attached: string | null;
-  call: Call | null;
-  debatch: Call | null;
-  batch: { most: string; within: string | null } | null;
-  correlation: string | null;
-  timer: string | null;
-  error: string | null;
-}
-interface Flow {
-  id: string;
-  source: string;
-  target: string;
-  condition: string | null;
-  default: boolean;
-  waypoints: [number, number][];
-}
-interface Diagram {
-  process: string;
-  nodes: Shape[];
-  flows: Flow[];
-  problems: { at: string; why: string }[];
-  kinds: [string, string][];
-  width: number;
-  height: number;
-}
+import {
+  boundary,
+  depth,
+  type Diagram,
+  diamond,
+  type Flow,
+  glyph,
+  inside,
+  round,
+  type Shape,
+  straight,
+} from "./diagram.js";
+import { button, byId, edit, host, keyed, svg, tell } from "./dom.js";
+import { keep, keptValue } from "./kept.js";
+import { drawProperties } from "./properties.js";
 
 type ToView =
-  | { type: "diagram"; answer: Diagram }
-  | { type: "compiled"; folder: string }
-  | { type: "refused"; reason: string };
+  | { readonly type: "diagram"; readonly answer: Diagram }
+  | { readonly type: "compiled"; readonly folder: string }
+  | { readonly type: "refused"; readonly reason: string };
+
+/** Connecting: the step a flow starts from, once one is chosen. */
+interface Connecting {
+  readonly from?: string;
+}
+/** What the page keeps while it is hidden (kept.ts). */
+interface Kept {
+  readonly chosen: string | undefined;
+  readonly adding: string | undefined;
+  readonly connecting: Connecting | undefined;
+}
 
 const palette = byId("palette");
 const holder = byId("canvas-holder");
-const properties = byId("properties");
 
+const restored = keptValue<Kept>("process");
 let drawn: Diagram | undefined;
 /** What is chosen: a step or a flow, by its identifier. */
-let chosen: string | undefined;
+let chosen = restored?.chosen;
 /** The kind the palette armed, added where the canvas is clicked next. */
-let adding: string | undefined;
-/** Connecting: the step a flow starts from, once one is clicked. */
-let connecting: { from?: string } | undefined;
+let adding = restored?.adding;
+/** Connecting, once Connect is pressed. */
+let connecting = restored?.connecting;
 
-const BOUNDARY = ["errorBoundary", "timerBoundary"];
-const EVENTS = ["startEvent", "endEvent", "timerCatch", "messageCatch", "intermediateThrowEvent"];
-const GLYPH: Record<string, string> = {
-  serviceTask: "⚙",
-  sendTask: "✉",
-  receiveTask: "☐",
-  task: "",
-};
+/** What is chosen, armed or being connected, kept while the page is hidden. */
+function remember(): void {
+  const kept: Kept = { chosen, adding, connecting };
+  keep("process", kept);
+}
 
 // -- The palette ---------------------------------------------------------------
 
@@ -83,6 +65,7 @@ function drawPalette(diagram: Diagram): void {
     const armed = button(words, () => {
       adding = adding === kind ? undefined : kind;
       connecting = undefined;
+      remember();
       tell(adding === undefined ? "" : arming(kind));
       drawPalette(diagram);
     });
@@ -92,6 +75,7 @@ function drawPalette(diagram: Diagram): void {
   const connect = button("Connect", () => {
     connecting = connecting === undefined ? {} : undefined;
     adding = undefined;
+    remember();
     tell(connecting === undefined ? "" : "Click the step a flow starts from.");
     drawPalette(diagram);
   });
@@ -100,7 +84,7 @@ function drawPalette(diagram: Diagram): void {
 }
 
 function arming(kind: string): string {
-  return BOUNDARY.includes(kind)
+  return boundary(kind)
     ? "Click the task or subprocess it is attached to."
     : "Click the canvas where it goes.";
 }
@@ -108,12 +92,18 @@ function arming(kind: string): string {
 // -- The canvas ----------------------------------------------------------------
 
 function drawCanvas(diagram: Diagram): void {
+  // Drawn again while the keyboard is in the drawing, it goes on from what
+  // is chosen, or from the drawing itself.
+  const focused = holder.contains(document.activeElement);
   const canvas = svg("svg", {
     id: "canvas",
     width: Math.max(diagram.width, 600),
     height: Math.max(diagram.height, 400),
+    role: "img",
+    "aria-label": "The Work Process design",
+    tabindex: 0,
   });
-  const defs = svg("defs", {});
+  const definitions = svg("defs", {});
   const marker = svg("marker", {
     id: "arrow",
     viewBox: "0 0 10 10",
@@ -124,44 +114,63 @@ function drawCanvas(diagram: Diagram): void {
     orient: "auto-start-reverse",
   });
   marker.append(svg("path", { d: "M 0 0 L 10 5 L 0 10 z" }));
-  defs.append(marker);
-  canvas.append(defs);
+  definitions.append(marker);
+  canvas.append(definitions);
   canvas.addEventListener("click", (event) => {
-    if (event.target !== canvas || adding === undefined || BOUNDARY.includes(adding)) {
-      return;
+    if (event.target === canvas) {
+      const at = canvas.getBoundingClientRect();
+      added(event.clientX - at.left, event.clientY - at.top);
     }
-    const at = canvas.getBoundingClientRect();
-    edit({ edit: "add", kind: adding, x: event.clientX - at.left, y: event.clientY - at.top });
-    adding = undefined;
   });
-  const ordered = [...diagram.nodes].sort((a, b) => depth(a) - depth(b));
-  for (const shape of ordered) {
-    canvas.append(drawShape(shape, diagram));
+  // The keyboard adds where the canvas is seen: the middle of what shows.
+  keyed(canvas, () => {
+    const at = canvas.getBoundingClientRect();
+    const seen = holder.getBoundingClientRect();
+    const x = (Math.max(at.left, seen.left) + Math.min(at.right, seen.right)) / 2;
+    const y = (Math.max(at.top, seen.top) + Math.min(at.bottom, seen.bottom)) / 2;
+    added(x - at.left, y - at.top);
+  });
+  let next: SVGElement = canvas;
+  for (const shape of diagram.nodes.toSorted((a, b) => depth(a) - depth(b))) {
+    const group = drawShape(shape, diagram);
+    next = chosen === shape.id ? group : next;
+    canvas.append(group);
   }
   for (const flow of diagram.flows) {
-    canvas.append(drawFlow(flow, diagram));
+    const line = drawFlow(flow, diagram);
+    next = chosen === flow.id ? line : next;
+    canvas.append(line);
   }
   holder.replaceChildren(canvas);
+  if (focused) {
+    next.focus();
+  }
 }
 
-/** A subprocess first, so what stands in it is drawn over it. */
-function depth(shape: Shape): number {
-  return shape.kind === "subProcess" ? 0 : 1;
+/** The kind the palette armed, added at `x`, `y`; a boundary is added on its step. */
+function added(x: number, y: number): void {
+  if (adding === undefined || boundary(adding)) {
+    return;
+  }
+  edit({ edit: "add", kind: adding, x, y });
+  adding = undefined;
+  remember();
 }
 
 function drawShape(shape: Shape, diagram: Diagram): SVGElement {
   const group = svg("g", {
     class: `shape ${shape.kind}${chosen === shape.id ? " chosen" : ""}`,
     transform: `translate(${shape.x} ${shape.y})`,
+    tabindex: 0,
   });
   const { width, height } = shape;
-  if (EVENTS.includes(shape.kind) || BOUNDARY.includes(shape.kind)) {
+  if (round(shape)) {
     const radius = Math.min(width, height) / 2;
     group.append(svg("circle", { cx: radius, cy: radius, r: radius }));
     if (shape.kind === "timerCatch" || shape.kind === "timerBoundary") {
       group.append(svg("circle", { cx: radius, cy: radius, r: radius - 5, class: "inner" }));
     }
-  } else if (shape.kind.endsWith("Gateway")) {
+  } else if (diamond(shape)) {
     const points = `${width / 2},0 ${width},${height / 2} ${width / 2},${height} 0,${height / 2}`;
     group.append(svg("polygon", { points }));
     const mark = svg("text", { x: width / 2, y: height / 2 + 6, class: "mark" });
@@ -169,14 +178,15 @@ function drawShape(shape: Shape, diagram: Diagram): SVGElement {
     group.append(mark);
   } else {
     group.append(svg("rect", { width, height, rx: 10 }));
-    const glyph = svg("text", { x: 8, y: 16, class: "glyph" });
-    glyph.textContent = GLYPH[shape.kind] ?? "";
-    group.append(glyph);
+    const marked = svg("text", { x: 8, y: 16, class: "glyph" });
+    marked.textContent = glyph(shape.kind);
+    group.append(marked);
   }
   const caption = svg("text", { x: width / 2, y: inside(shape) ? height / 2 + 4 : height + 14 });
-  caption.textContent = shape.name || shape.id;
+  // An unnamed step is captioned by its identifier.
+  caption.textContent = shape.name === "" ? shape.id : shape.name;
   group.append(caption);
-  const problem = diagram.problems.find((p) => p.at === shape.id);
+  const problem = diagram.problems.find((candidate) => candidate.at === shape.id);
   const title = svg("title", {});
   title.textContent = problem === undefined ? shape.kind : `${shape.kind}: ${problem.why}`;
   group.append(title);
@@ -184,18 +194,21 @@ function drawShape(shape: Shape, diagram: Diagram): SVGElement {
     group.classList.add("refused");
   }
   dragged(group, shape);
+  keyed(group, () => {
+    clicked(shape);
+  });
   return group;
-}
-
-/** Whether the caption stands inside the shape: a task's, not an event's. */
-function inside(shape: Shape): boolean {
-  const round = EVENTS.includes(shape.kind) || BOUNDARY.includes(shape.kind);
-  return !round && !shape.kind.endsWith("Gateway");
 }
 
 /** The shape being dragged: where the press was, and whether it moved. */
 let dragging:
-  | { shape: Shape; group: SVGElement; x: number; y: number; moved: boolean }
+  | {
+    readonly shape: Shape;
+    readonly group: SVGElement;
+    readonly x: number;
+    readonly y: number;
+    moved: boolean;
+  }
   | undefined;
 
 function dragged(group: SVGElement, shape: Shape): void {
@@ -210,7 +223,8 @@ window.addEventListener("mousemove", (event) => {
     return;
   }
   const { shape, group } = dragging;
-  const [dx, dy] = [event.clientX - dragging.x, event.clientY - dragging.y];
+  const dx = event.clientX - dragging.x;
+  const dy = event.clientY - dragging.y;
   dragging.moved = dragging.moved || Math.abs(dx) + Math.abs(dy) > 3;
   group.setAttribute("transform", `translate(${shape.x + dx} ${shape.y + dy})`);
 });
@@ -220,7 +234,8 @@ window.addEventListener("mouseup", (event) => {
     return;
   }
   const { shape, moved } = dragging;
-  const [dx, dy] = [event.clientX - dragging.x, event.clientY - dragging.y];
+  const dx = event.clientX - dragging.x;
+  const dy = event.clientY - dragging.y;
   dragging = undefined;
   if (moved) {
     edit({ edit: "move", id: shape.id, x: Math.round(shape.x + dx), y: Math.round(shape.y + dy) });
@@ -230,20 +245,23 @@ window.addEventListener("mouseup", (event) => {
 });
 
 function clicked(shape: Shape): void {
-  if (adding !== undefined && BOUNDARY.includes(adding)) {
-    const [x, y] = [shape.x + shape.width - 18, shape.y + shape.height - 18];
+  if (adding !== undefined && boundary(adding)) {
+    const x = shape.x + shape.width - 18;
+    const y = shape.y + shape.height - 18;
     edit({ edit: "add", kind: adding, x, y, attached: shape.id });
     adding = undefined;
+    remember();
     return;
   }
   if (connecting !== undefined) {
     if (connecting.from === undefined) {
-      connecting.from = shape.id;
+      connecting = { from: shape.id };
       tell("Click the step it leads to.");
     } else {
       edit({ edit: "connect", source: connecting.from, target: shape.id });
       connecting = undefined;
     }
+    remember();
     return;
   }
   choose(shape.id);
@@ -255,9 +273,13 @@ function drawFlow(flow: Flow, diagram: Diagram): SVGElement {
     points: points.map(([x, y]) => `${x},${y}`).join(" "),
     class: `flow${flow.default ? " default" : ""}${chosen === flow.id ? " chosen" : ""}`,
     "marker-end": "url(#arrow)",
+    tabindex: 0,
   });
   line.addEventListener("click", (event) => {
     event.stopPropagation();
+    choose(flow.id);
+  });
+  keyed(line, () => {
     choose(flow.id);
   });
   if (flow.condition !== null) {
@@ -268,101 +290,27 @@ function drawFlow(flow: Flow, diagram: Diagram): SVGElement {
   return line;
 }
 
-/** A flow its design draws no waypoints for: from center to center. */
-function straight(flow: Flow, diagram: Diagram): [number, number][] {
-  const center = (id: string): [number, number] => {
-    const shape = diagram.nodes.find((n) => n.id === id);
-    return shape === undefined ? [0, 0] : [shape.x + shape.width / 2, shape.y + shape.height / 2];
-  };
-  return [center(flow.source), center(flow.target)];
-}
-
-// -- The properties panel ------------------------------------------------------
+// -- The page ------------------------------------------------------------------
 
 function choose(id: string | undefined): void {
   chosen = id;
+  remember();
   if (drawn !== undefined) {
     draw(drawn);
   }
 }
-
-function field(label: string, value: string, change: (value: string) => void): HTMLElement {
-  const row = html("label", label);
-  const input = html("input");
-  input.value = value;
-  input.addEventListener("change", () => change(input.value));
-  row.append(input);
-  return row;
-}
-
-function drawProperties(diagram: Diagram): void {
-  properties.replaceChildren();
-  const shape = diagram.nodes.find((n) => n.id === chosen);
-  const flow = diagram.flows.find((f) => f.id === chosen);
-  if (shape !== undefined) {
-    properties.append(html("h2", shape.id), field("Name", shape.name, (name) => {
-      edit({ edit: "rename", id: shape.id, name });
-    }));
-    shapeProperties(shape);
-    properties.append(button("Remove", () => edit({ edit: "remove", id: shape.id })));
-  } else if (flow !== undefined) {
-    properties.append(html("h2", flow.id), field("Condition", flow.condition ?? "", (condition) => {
-      edit({ edit: "condition", flow: flow.id, condition: condition === "" ? null : condition });
-    }));
-    properties.append(button("Remove", () => edit({ edit: "remove", id: flow.id })));
-  } else {
-    properties.append(html("h2", diagram.process || "No process yet"));
-  }
-  for (const problem of diagram.problems) {
-    properties.append(html("p", `${problem.at}: ${problem.why}`, "refused"));
-  }
-}
-
-function shapeProperties(shape: Shape): void {
-  const extension = (name: string, value: object | null) =>
-    edit({ edit: "extension", id: shape.id, name, value });
-  if (shape.kind === "serviceTask") {
-    const call = shape.call ?? { module: "", unit: "", settings: [] };
-    const set = (part: Partial<Call>) => extension("call", { ...call, ...part });
-    properties.append(
-      field("Module", call.module, (module) => set({ module })),
-      field("Unit", call.unit, (unit) => set({ unit })),
-    );
-  }
-  if (shape.kind === "receiveTask") {
-    const batch = shape.batch ?? { most: "", within: null };
-    properties.append(
-      field("Batch: most", batch.most, (most) => {
-        extension("batch", most === "" ? null : { most, within: batch.within });
-      }),
-      field("Batch: within", batch.within ?? "", (within) => {
-        extension("batch", { most: batch.most, within: within === "" ? null : within });
-      }),
-    );
-  }
-  if (["startEvent", "receiveTask", "messageCatch"].includes(shape.kind)) {
-    properties.append(field("Correlation", shape.correlation ?? "", (correlation) => {
-      extension("correlate", correlation === "" ? null : { correlation });
-    }));
-  }
-  if (shape.kind === "timerCatch" || shape.kind === "timerBoundary") {
-    properties.append(field("Duration", shape.timer ?? "", (duration) => {
-      edit({ edit: "timer", id: shape.id, duration });
-    }));
-  }
-}
-
-// -- The page ------------------------------------------------------------------
 
 function draw(diagram: Diagram): void {
   drawn = diagram;
   byId("title").textContent = `Xmip Work Process ${diagram.process}`;
   drawPalette(diagram);
   drawCanvas(diagram);
-  drawProperties(diagram);
+  drawProperties(diagram, chosen);
 }
 
-byId("compile").addEventListener("click", () => host.postMessage({ type: "compile" }));
+byId("compile").addEventListener("click", () => {
+  host.postMessage({ type: "compile" });
+});
 
 window.addEventListener("message", (event: MessageEvent<ToView>) => {
   const message = event.data;
@@ -379,6 +327,8 @@ window.addEventListener("message", (event: MessageEvent<ToView>) => {
     case "refused":
       tell(`REFUSED: ${message.reason}`, true);
       return;
+    default:
+      return message satisfies never;
   }
 });
 

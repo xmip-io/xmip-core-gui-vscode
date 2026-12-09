@@ -8,8 +8,10 @@
 //! - `xmip/processEdit` `{ text, edit }` — an edit made in place, answered
 //!   as the one text edit that makes it, so the webview never writes XML;
 //! - `xmip/processCompile` `{ text, design, module, format?, version? }` —
-//!   the design compiled into its Work Process unit's crate and module
-//!   entry.
+//!   the design compiled into its Work Process unit: the folder it is
+//!   written in and each file there, by its path.
+//!
+//! A refusal is each request's result, `{ refused }` (`server.rs`).
 //!
 //! What a design means, how it is drawn and edited and what it compiles to
 //! are the design format's and `xmip-core-process`'s (`process_design`);

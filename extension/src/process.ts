@@ -8,97 +8,86 @@
 // server returns, and writes the Work Process unit a compile answers beside
 // the design.
 
+import { posix } from "node:path";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { type TextEdit, applied, asked, request } from "./asking.js";
-import { page } from "./designer.js";
+import { applied, asked, request } from "./asking.js";
+import { opened, type Page } from "./panel.js";
+import { processCompile, processEdit, processView } from "./requests.js";
 
 /** The custom editor's view type, as package.json contributes it. */
 export const processViewType = "xmip.processDesigner";
 
 /** What the webview sends. */
-type FromView = { type: "ready" } | { type: "edit"; edit: unknown } | { type: "compile" };
-
-/** What `xmip/processCompile` answers: the unit's crate and its module entry. */
-interface Compiled {
-  cargo: string;
-  library: string;
-  module: string;
-  crate: string;
-}
+type FromView =
+  | { readonly type: "ready" }
+  | { readonly type: "edit"; readonly edit: unknown }
+  | { readonly type: "compile" };
 
 /** The Work Process designer's page: its bar, status line, palette, canvas and panel. */
-const PROCESS_BODY = `<header id="bar"><h1 id="title">Xmip Work Process</h1>
+const processPage: Page = {
+  script: "process.js",
+  style: "process.css",
+  title: "Xmip Work Process designer",
+  body: `<header id="bar"><h1 id="title">Xmip Work Process</h1>
 <button id="compile" type="button">Compile</button></header>
 <p id="said" role="status"></p>
 <main class="process"><nav id="palette" aria-label="Steps"></nav>
-<section id="canvas-holder"></section><aside id="properties"></aside></main>`;
+<section id="canvas-holder"></section><aside id="properties"></aside></main>`,
+};
 
 export class ProcessDesigner implements vscode.CustomTextEditorProvider {
-  constructor(
-    private readonly extensionUri: vscode.Uri,
-    private readonly client: () => LanguageClient | undefined,
-  ) {}
+  readonly #extension: vscode.Uri;
+  readonly #client: () => LanguageClient | undefined;
+
+  constructor(extension: vscode.Uri, client: () => LanguageClient | undefined) {
+    this.#extension = extension;
+    this.#client = client;
+  }
 
   resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
     const webview = panel.webview;
-    const scripts = vscode.Uri.joinPath(this.extensionUri, "out", "webview");
-    const media = vscode.Uri.joinPath(this.extensionUri, "media");
-    webview.options = { enableScripts: true, localResourceRoots: [scripts, media] };
-    webview.html = page(
-      webview.cspSource,
-      webview.asWebviewUri(vscode.Uri.joinPath(scripts, "process.js")).toString(),
-      webview.asWebviewUri(vscode.Uri.joinPath(media, "process.css")).toString(),
-      "Xmip Work Process designer",
-      PROCESS_BODY,
-    );
-
-    const changed = vscode.workspace.onDidChangeTextDocument((change) => {
-      if (change.document.uri.toString() === document.uri.toString()) {
-        void this.drawn(document, webview);
-      }
-    });
-    panel.onDidDispose(() => {
-      changed.dispose();
-    });
-    webview.onDidReceiveMessage((message: FromView) => {
-      void this.received(document, webview, message);
+    opened(this.#extension, document, panel, processPage, {
+      drawn: () => this.#drawn(document, webview),
+      received: (message: FromView) => this.#received(document, webview, message),
     });
   }
 
   /** One message from the webview, answered by the server. */
-  async received(
+  async #received(
     document: vscode.TextDocument,
     webview: vscode.Webview,
     message: FromView,
   ): Promise<void> {
     switch (message.type) {
       case "ready":
-        return this.drawn(document, webview);
+        return this.#drawn(document, webview);
       case "edit":
-        return this.edit(document, webview, message.edit);
+        return this.#edit(document, webview, message.edit);
       case "compile":
-        return this.compile(document, webview);
+        return this.#compile(document, webview);
+      default:
+        return message satisfies never;
     }
   }
 
   /** The design as the server draws it. */
-  private async drawn(document: vscode.TextDocument, webview: vscode.Webview): Promise<void> {
-    const answer = await this.request<unknown>(webview, "xmip/process", request(document));
+  async #drawn(document: vscode.TextDocument, webview: vscode.Webview): Promise<void> {
+    const answer = await asked(this.#client(), webview, processView, request(document));
     if (answer !== undefined) {
       await webview.postMessage({ type: "diagram", answer });
     }
   }
 
   /** An edit the webview asked for, made to the text as the server says. */
-  private async edit(
+  async #edit(
     document: vscode.TextDocument,
     webview: vscode.Webview,
     edit: unknown,
   ): Promise<void> {
     const version = document.version;
     const params = { ...request(document), edit };
-    const answer = await this.request<TextEdit>(webview, "xmip/processEdit", params);
+    const answer = await asked(this.#client(), webview, processEdit, params);
     if (answer !== undefined) {
       await applied(document, webview, version, answer);
     }
@@ -106,12 +95,13 @@ export class ProcessDesigner implements vscode.CustomTextEditorProvider {
 
   /**
    * The design compiled into its Work Process unit, written beside it in a
-   * folder of the module's name: the crate's Cargo.toml and src/lib.rs, and
-   * module.toml, the [[modules]] entry for cluster.xmip. The name is asked
-   * of the server as typed: a blank one, or one cargo refuses, is refused
-   * there, in words, and posted like any refusal.
+   * folder of its crate's name, each file at the path the server gives it:
+   * the crate's Cargo.toml and src/lib.rs, and module.toml, the [[modules]]
+   * entry for cluster.xmip. The name is asked of the server as typed: a
+   * blank one, or one cargo refuses, is refused there, in words, and posted
+   * like any refusal.
    */
-  private async compile(document: vscode.TextDocument, webview: vscode.Webview): Promise<void> {
+  async #compile(document: vscode.TextDocument, webview: vscode.Webview): Promise<void> {
     const module = await vscode.window.showInputBox({
       prompt: "The Work Process unit's module name",
       placeHolder: "orders-flow",
@@ -119,22 +109,19 @@ export class ProcessDesigner implements vscode.CustomTextEditorProvider {
     if (module === undefined) {
       return;
     }
-    const design = document.uri.path.split("/").pop() ?? "design.bpmn";
+    const design = posix.basename(document.uri.path);
     const params = { ...request(document), design, module };
-    const compiled = await this.request<Compiled>(webview, "xmip/processCompile", params);
+    const compiled = await asked(this.#client(), webview, processCompile, params);
     if (compiled === undefined) {
       return;
     }
     const folder = vscode.Uri.joinPath(document.uri, "..", compiled.crate);
-    const write = (name: string, text: string) =>
-      vscode.workspace.fs.writeFile(vscode.Uri.joinPath(folder, name), Buffer.from(text, "utf8"));
-    await write("Cargo.toml", compiled.cargo);
-    await write("src/lib.rs", compiled.library);
-    await write("module.toml", compiled.module);
+    // Each file's bytes are its own: the file system keeps what it is given.
+    const encoder = new TextEncoder();
+    for (const file of compiled.files) {
+      const at = vscode.Uri.joinPath(folder, file.path);
+      await vscode.workspace.fs.writeFile(at, encoder.encode(file.text));
+    }
     await webview.postMessage({ type: "compiled", folder: compiled.crate });
-  }
-
-  private request<T>(webview: vscode.Webview, method: string, params: object) {
-    return asked<T>(this.client(), webview, method, params);
   }
 }
