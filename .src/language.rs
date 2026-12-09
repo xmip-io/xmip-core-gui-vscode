@@ -266,7 +266,7 @@ mod tests {
     const URI: &str = "file:///c:/cluster/cluster.xmip";
 
     /// The test cluster, the Reference Environment (`configure::fixture`),
-    /// an Xmip Application added after its text as its section and bound,
+    /// a Xmip Application added after its text as its section and bound,
     /// its Receive Location taken by the cluster's first node; the runtime,
     /// and that node's name.
     fn cluster() -> Option<(Runtime, String, String)> {

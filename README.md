@@ -124,7 +124,7 @@ over `cluster.xmip`:
 - **Create, rename, delete**: Ctrl+. in an entry offers *Rename*, *Delete*,
   *Delete … and the names that stand for it* where anything names it, and
   *Add …* for each list of the entry or table the cursor is in (*Add
-  Subscription to …* in an Xmip Application, *Declare a node* at the top);
+  Subscription to …* in a Xmip Application, *Declare a node* at the top);
   the commands **Xmip: Add to cluster.xmip**, **Xmip: Rename in
   cluster.xmip** and **Xmip: Delete from cluster.xmip**
   do the same from a list of every place or entry. A plain delete of
@@ -176,7 +176,7 @@ entry: Cluster, Node, Party, Module, Receive Port, Receive Location, Send
 Port, Send Location, Send Port Group, Prepare, Promote, Demote, Route,
 Transformation and Work Process. Each lists the entries the file holds of
 it — wherever it holds them: the cluster's shared sections, a node's own
-under `[nodes.<name>]`, a binding, or an Xmip Application held as
+under `[nodes.<name>]`, a binding, or a Xmip Application held as
 `[[xmip_applications]]` — with its values as the file writes them, each
 edited in place, a value added or removed, an entry added to any list that
 may hold one, a node declared, and an entry or node removed. What may be
@@ -186,7 +186,7 @@ names its value may take, picked from a list; a Party's identities are
 added one at a time, each its mechanism, purpose and value, and a new
 Party's `id` is minted by the runtime as it is added. Every key, written or
 offered, carries what it means as its tooltip, and the key being added says
-it beneath too: the runtime's words, its declaration's (`meaning`). A Route entry is an Xmip Application: its routes
+it beneath too: the runtime's words, its declaration's (`meaning`). A Route entry is a Xmip Application: its routes
 drawn — Receive Locations, Subscriptions, Work Processes, Send Port Groups
 and Send Ports, and what routes where — and a Subscription's filter edited
 as rows of property, operator, value and kind gathered in And and Or
@@ -287,7 +287,7 @@ service, never names — forwarding to the design format,
   BPMN DI bounds and what Xmip adds to it, every flow with its condition
   and waypoints, the problems by element, the kinds the palette offers;
 - `xmip/processEdit` — add, move, connect, rename, a condition, a default
-  flow, an Xmip extension, a timer, remove; made in place in the XML, the
+  flow, a Xmip extension, a timer, remove; made in place in the XML, the
   rest of the design byte for byte, and answered as the one text edit that
   makes it, so the webview never writes XML;
 - `xmip/processCompile` — the design compiled, the format it names or BPMN
@@ -306,7 +306,7 @@ desktop GUI edits and starts a node of, read from the repository beside this
 one, never copied), ask every editing request of the test cluster's
 file (the Reference Environment, read by `configure::fixture::test_cluster`,
 its nodes' names read from it through the runtime, never written)
-with an Xmip Application added to it — suggestions, definition,
+with a Xmip Application added to it — suggestions, definition,
 references, hover, the outline, rename, code actions, each command and
 each quick fix — and ask the designer's exports for the views, a filter's round trip
 and every edit.

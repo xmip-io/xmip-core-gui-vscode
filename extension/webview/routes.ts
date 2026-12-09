@@ -1,4 +1,4 @@
-// The Route view (ADR-0064): an Xmip Application held as a section of the
+// The Route view (ADR-0064): a Xmip Application held as a section of the
 // cluster's cluster.xmip, its routes drawn as the graph xmip-lsp sends, and a
 // filter editor in the shape of the classic filter dialog — rows of
 // property, operator and value, gathered in And and Or groups. It holds no

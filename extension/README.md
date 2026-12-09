@@ -1,7 +1,7 @@
 # Xmip
 
 Validates a cluster's `cluster.xmip`, its Xmip Applications among its
-sections, or an Xmip node configuration through the runtime itself, as you
+sections, or a Xmip node configuration through the runtime itself, as you
 edit it. Diagnostics appear
 on open, change and save; **Xmip: Validate node configuration** prints the
 runtime's whole report to the Xmip output channel.
@@ -15,7 +15,7 @@ Send Port, Send Location, Send Port Group, Prepare, Promote, Demote, Route,
 Transformation, Work Process — chosen by kind, then entry, each entry's
 values edited in place and what may be set on it offered, every key with
 what it means as its tooltip.
-A Route is an Xmip Application held in the file: its routes drawn, and a
+A Route is a Xmip Application held in the file: its routes drawn, and a
 Subscription's filter edited as rows of property, operator and value in And
 and Or groups, with its one line of Xmip's expression language shown as
 text (`MessageType = 'Order' and not Amount > 1000`). A Receive Port, a

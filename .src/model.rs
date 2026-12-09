@@ -25,7 +25,7 @@ pub struct Model {
     pub answer: Value,
 }
 
-/// An entry of the views: an Xmip Application, a Port, a Location, a node,
+/// An entry of the views: a Xmip Application, a Port, a Location, a node,
 /// a cluster's table.
 #[derive(Clone, Debug)]
 pub struct Entry<'m> {
