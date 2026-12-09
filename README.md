@@ -161,7 +161,8 @@ node runs (ADR-0064 and ADR-0031, amendments 2026-10-03;
 `module/platform/configure/doc/cluster-configuration.md`); a node's own file
 is never edited (ADR-0031, amendment 2026-10-05). The Operation Desktop's
 Configure page edits the same file through the same section 10 exports, and
-slices and ships it on save (`../README.md`). That file opens
+slices it on save, exporting each node's signed slice to a folder, never
+delivering it (`../README.md`; ADR-0078, *What this settles*). That file opens
 in the **Xmip cluster designer**, a custom editor over the same text:
 **Open With...** on any `.xmip` file, the designer offered by the extension,
 never by the file's name, or the command **Xmip: Open in the cluster
