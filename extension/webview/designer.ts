@@ -9,7 +9,13 @@
 // written there.
 
 import { button, byId, edit, host, html, tell } from "./dom.js";
-import { type Part, type Routes, filterStructureAnswered, filterTextAnswered, showRoutes } from "./routes.js";
+import {
+  filterStructureAnswered,
+  filterTextAnswered,
+  type Part,
+  type Routes,
+  showRoutes,
+} from "./routes.js";
 
 interface Field {
   key: string[];
@@ -215,8 +221,9 @@ function drawEntry(view: View, chosen: Entry): void {
     key.title = one?.meaning ?? "";
   });
   shown.append(keys, values);
-  const add = button("Set", () =>
-    edit({ set: { section: chosen.section, key: key.value.split("."), value: value.value } }),
+  const add = button(
+    "Set",
+    () => edit({ set: { section: chosen.section, key: key.value.split("."), value: value.value } }),
   );
   const remove = button(`Remove ${chosen.name}`, () => {
     edit({ "remove-entry": { section: chosen.section } });

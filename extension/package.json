@@ -1,27 +1,25 @@
 {
   "name": "xmip",
   "displayName": "Xmip",
-  "description": "Validates a cluster's cluster.xmip, its Xmip Applications among its sections, or a Xmip node configuration through the runtime itself, as you edit it; suggests every key and value, looks up definitions and references, creates, renames and deletes entries and fixes what the runtime reports; designs cluster.xmip view by view; draws a Work Process in BPMN 2.0 and compiles it into its unit; and opens the Operations Web, to see what a change does.",
   "version": "0.1.0",
-  "publisher": "IlleNilsson",
-  "icon": "media/xmip-x.png",
-  "license": "AGPL-3.0-or-later",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/xmip-io/xmip-core-gui-vscode"
-  },
-  "engines": {
-    "vscode": "^1.144.0"
-  },
+  "description": "Validates a cluster's cluster.xmip, its Xmip Applications among its sections, or a Xmip node configuration through the runtime itself, as you edit it; suggests every key and value, looks up definitions and references, creates, renames and deletes entries and fixes what the runtime reports; designs cluster.xmip view by view; draws a Work Process in BPMN 2.0 and compiles it into its unit; and opens the Operations Web, to see what a change does.",
   "categories": [
     "Linters",
     "Visualization"
   ],
-  "activationEvents": [
-    "workspaceContains:**/*.xmip",
-    "workspaceContains:**/*.bpmn"
-  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xmip-io/xmip-core-gui-vscode"
+  },
+  "license": "AGPL-3.0-or-later",
+  "publisher": "IlleNilsson",
   "main": "./out/extension.js",
+  "scripts": {
+    "compile": "tsc -p ./ && tsc -p ./webview",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "test": "node --test \"out/test/**/*.test.js\""
+  },
   "contributes": {
     "commands": [
       {
@@ -99,12 +97,10 @@
       }
     }
   },
-  "scripts": {
-    "compile": "tsc -p ./ && tsc -p ./webview",
-    "watch": "tsc -watch -p ./",
-    "pretest": "npm run compile",
-    "test": "node --test \"out/test/**/*.test.js\""
-  },
+  "activationEvents": [
+    "workspaceContains:**/*.xmip",
+    "workspaceContains:**/*.bpmn"
+  ],
   "dependencies": {
     "vscode-languageclient": "^11.0.0"
   },
@@ -112,5 +108,9 @@
     "@types/node": "^26.6.6",
     "@types/vscode": "^1.144.0",
     "typescript": "^7.0.2"
-  }
+  },
+  "engines": {
+    "vscode": "^1.144.0"
+  },
+  "icon": "media/xmip-x.png"
 }

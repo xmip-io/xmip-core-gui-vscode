@@ -300,15 +300,21 @@ function drawProperties(diagram: Diagram): void {
   const shape = diagram.nodes.find((n) => n.id === chosen);
   const flow = diagram.flows.find((f) => f.id === chosen);
   if (shape !== undefined) {
-    properties.append(html("h2", shape.id), field("Name", shape.name, (name) => {
-      edit({ edit: "rename", id: shape.id, name });
-    }));
+    properties.append(
+      html("h2", shape.id),
+      field("Name", shape.name, (name) => {
+        edit({ edit: "rename", id: shape.id, name });
+      }),
+    );
     shapeProperties(shape);
     properties.append(button("Remove", () => edit({ edit: "remove", id: shape.id })));
   } else if (flow !== undefined) {
-    properties.append(html("h2", flow.id), field("Condition", flow.condition ?? "", (condition) => {
-      edit({ edit: "condition", flow: flow.id, condition: condition === "" ? null : condition });
-    }));
+    properties.append(
+      html("h2", flow.id),
+      field("Condition", flow.condition ?? "", (condition) => {
+        edit({ edit: "condition", flow: flow.id, condition: condition === "" ? null : condition });
+      }),
+    );
     properties.append(button("Remove", () => edit({ edit: "remove", id: flow.id })));
   } else {
     properties.append(html("h2", diagram.process || "No process yet"));

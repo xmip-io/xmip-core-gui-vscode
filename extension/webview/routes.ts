@@ -133,7 +133,11 @@ export function filterStructureAnswered(answer: Part): void {
 // -- The toolbar: add what the Application declares -------------------------
 
 function drawBar(bar: HTMLElement): void {
-  const kind = choice(["Receive Location", "Work Process", "Send Port"], "Receive Location", () => {});
+  const kind = choice(
+    ["Receive Location", "Work Process", "Send Port"],
+    "Receive Location",
+    () => {},
+  );
   const name = html("input");
   name.placeholder = "name";
   const adds: Record<string, string> = {
@@ -302,8 +306,8 @@ function drawSide(): void {
     side.append(
       html(
         "p",
-        "Choose a Subscription to edit its filter. With one chosen, click a Work Process, " +
-          "a Send Port Group or a Send Port to route it there.",
+        "Choose a Subscription to edit its filter. With one chosen, click a Work Process, "
+          + "a Send Port Group or a Send Port to route it there.",
         "hint",
       ),
     );
@@ -317,8 +321,9 @@ function drawSide(): void {
   for (const target of destinations) {
     to.append(new Option(destination(target), target.id, false, target.id === routed?.to));
   }
-  to.addEventListener("change", () =>
-    edit({ connect: { subscription: subscription.name, target: to.value } }),
+  to.addEventListener(
+    "change",
+    () => edit({ connect: { subscription: subscription.name, target: to.value } }),
   );
   const routing = html("label", "Routes to ");
   routing.append(to);

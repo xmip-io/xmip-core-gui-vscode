@@ -10,7 +10,7 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { type TextEdit, applied, asked, request } from "./asking.js";
+import { applied, asked, request, type TextEdit } from "./asking.js";
 
 /** The custom editor's view type, as package.json contributes it. */
 export const viewType = "xmip.clusterDesigner";
@@ -69,7 +69,12 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
       case "filterText":
         return this.ask(webview, "xmip/filterText", { structure: message.structure }, "filterText");
       case "filterStructure":
-        return this.ask(webview, "xmip/filterStructure", { filter: message.filter }, "filterStructure");
+        return this.ask(
+          webview,
+          "xmip/filterStructure",
+          { filter: message.filter },
+          "filterStructure",
+        );
     }
   }
 

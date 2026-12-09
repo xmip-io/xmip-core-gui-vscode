@@ -10,7 +10,7 @@
 
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { type TextEdit, applied, asked, request } from "./asking.js";
+import { applied, asked, request, type TextEdit } from "./asking.js";
 import { page } from "./designer.js";
 
 /** The custom editor's view type, as package.json contributes it. */

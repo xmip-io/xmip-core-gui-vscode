@@ -63,8 +63,9 @@ export function registerCommands(client: () => LanguageClient | undefined): vsco
   return [
     vscode.commands.registerCommand("xmip.add", (given?: AddArguments) => add(client, given)),
     vscode.commands.registerCommand("xmip.delete", () => remove(client)),
-    vscode.commands.registerCommand("xmip.rename", (given?: RenameArguments) =>
-      rename(client, given),
+    vscode.commands.registerCommand(
+      "xmip.rename",
+      (given?: RenameArguments) => rename(client, given),
     ),
   ];
 }
@@ -104,15 +105,14 @@ async function add(client: () => LanguageClient | undefined, given?: AddArgument
   }
   const answers: { key: string; kind: string; value: string }[] = [];
   for (const question of place.questions) {
-    const value =
-      question.options.length > 0
-        ? (
-            await vscode.window.showQuickPick(
-              question.options.map((option) => ({ label: option.label, value: option.value })),
-              { placeHolder: question.key },
-            )
-          )?.value
-        : await vscode.window.showInputBox({ prompt: `${question.key} (${question.kind})` });
+    const value = question.options.length > 0
+      ? (
+        await vscode.window.showQuickPick(
+          question.options.map((option) => ({ label: option.label, value: option.value })),
+          { placeHolder: question.key },
+        )
+      )?.value
+      : await vscode.window.showInputBox({ prompt: `${question.key} (${question.kind})` });
     if (value === undefined) {
       return;
     }
@@ -131,15 +131,14 @@ async function remove(client: () => LanguageClient | undefined): Promise<void> {
     return;
   }
   const choices = picked.entry.choices;
-  const choice =
-    choices.length > 1
-      ? (
-          await vscode.window.showQuickPick(
-            choices.map((one) => ({ label: one.title, one })),
-            { placeHolder: "It is named elsewhere in the file" },
-          )
-        )?.one
-      : choices[0];
+  const choice = choices.length > 1
+    ? (
+      await vscode.window.showQuickPick(
+        choices.map((one) => ({ label: one.title, one })),
+        { placeHolder: "It is named elsewhere in the file" },
+      )
+    )?.one
+    : choices[0];
   if (choice !== undefined) {
     await vscode.commands.executeCommand(choice.command, choice.arguments);
   }

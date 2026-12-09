@@ -87,7 +87,7 @@ interface Loader {
 }
 const loader = (Module as unknown as { Module: Loader }).Module;
 const load = loader._load;
-loader._load = function (request: string, ...rest: unknown[]): unknown {
+loader._load = function(request: string, ...rest: unknown[]): unknown {
   if (request === "vscode") {
     return stubVscode;
   }

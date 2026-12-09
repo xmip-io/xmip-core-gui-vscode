@@ -61,7 +61,7 @@ interface Loader {
 }
 const loader = (Module as unknown as { Module: Loader }).Module;
 const load = loader._load;
-loader._load = function (request: string, ...rest: unknown[]): unknown {
+loader._load = function(request: string, ...rest: unknown[]): unknown {
   if (request === "vscode") {
     return stubVscode;
   }
@@ -134,7 +134,10 @@ void test("the page loads one script by nonce and one stylesheet, nothing inline
   await designer(new ScriptedClient({}));
 
   assert.match(webview.html, /script-src 'nonce-[^']+' vscode-resource:;/);
-  assert.match(webview.html, /<script type="module" nonce="[^"]+" src="webview:\/extension\/out\/webview\/designer\.js">/);
+  assert.match(
+    webview.html,
+    /<script type="module" nonce="[^"]+" src="webview:\/extension\/out\/webview\/designer\.js">/,
+  );
   assert.match(webview.html, /href="webview:\/extension\/media\/designer\.css"/);
   assert.doesNotMatch(webview.html, /<script(?![^>]*src=)/);
 });
@@ -166,7 +169,9 @@ void test("ready asks for the views of the text as it is and posts them", async 
 
 void test("an edit is the server's text edit, applied to the document", async () => {
   applied.length = 0;
-  const edit = { application: { application: "Orders", edit: { "add-send-port": { name: "Billing" } } } };
+  const edit = {
+    application: { application: "Orders", edit: { "add-send-port": { name: "Billing" } } },
+  };
   const answer = {
     range: { start: { line: 2, character: 0 }, end: { line: 2, character: 0 } },
     newText: "\n[[xmip_applications.send_ports]]\nname = \"Billing\"\n",
