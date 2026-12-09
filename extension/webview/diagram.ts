@@ -1,7 +1,7 @@
 // What the Work Process designer draws (ADR-0066, amendment 2026-10-22): a
 // design's steps and flows as xmip-lsp answers them, and how a step's kind is
 // drawn: round, as a diamond or as a box with a glyph. The kinds and what each
-// means are the server's; the drawing reads them by name (open problem 461).
+// means are the server's; the drawing reads them by name (open problem 464).
 
 export interface Call {
   readonly module: string;
