@@ -9,18 +9,25 @@
 //! word is `node::NodeRole`'s (`xmip_role_words_v1`), and `[tuning]`'s keys
 //! the runtime's declaration. What is here is where the cursor is, read
 //! from the line it is on, and the protocol's shapes. A Location's
-//! technology and settings are `settings.rs`'s.
+//! technology and settings are `settings.rs`'s. Every word is borrowed
+//! from the runtime's answer or the line typed, and written once, into the
+//! suggestion that offers it.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::model::{Model, list, strings};
+use crate::model::{Joined, Model, list, says, strings};
 use crate::text::{line_before, position};
 
 /// The suggestions at `offset`; `roles` asks the runtime for the role words.
 #[must_use]
-pub fn completion(model: &Model, offset: usize, roles: &dyn Fn() -> Vec<String>) -> Vec<Value> {
+pub(crate) fn completion(
+    model: &Model,
+    offset: usize,
+    roles: &dyn Fn() -> Vec<String>,
+) -> Vec<Value> {
     let before = line_before(&model.text, offset);
     if let Some(open) = before
         .find('[')
@@ -37,25 +44,20 @@ pub fn completion(model: &Model, offset: usize, roles: &dyn Fn() -> Vec<String>)
     let Some((outer, value)) = before.split_once('=') else {
         return keys(model, table, &header, &section, roles);
     };
-    let outer = outer.trim().to_string();
+    let outer = outer.trim();
     let inline = value.rfind(['{', ',']).map(|at| &value[at + 1..]);
     match inline {
         Some(inner) if !inner.contains('=') && value.contains('{') => {
-            let cases = cases(model, &header, &section, &outer);
+            let cases = cases(model, &header, &section, outer);
             if !cases.is_empty() {
                 return cases;
             }
-            let within = [header, vec![outer]].concat();
-            let written = BTreeSet::new();
-            key_items(model, &within, &section, &written, roles)
+            let mut within = header;
+            within.push(outer);
+            key_items(model, &within, &section, &BTreeSet::new(), roles)
         }
         Some(inner) if value.contains('{') => {
-            let key = inner
-                .split('=')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_string();
+            let key = inner.split('=').next().unwrap_or_default().trim();
             values(model, &header, &section, &[outer, key], inner, roles)
         }
         _ => values(model, &header, &section, &[outer], value, roles),
@@ -65,11 +67,11 @@ pub fn completion(model: &Model, offset: usize, roles: &dyn Fn() -> Vec<String>)
 /// Every header the file may open, a node's tables for each node it
 /// declares.
 fn headers(model: &Model, start: usize, offset: usize) -> Vec<Value> {
-    let nodes: Vec<String> = model
+    let nodes: Vec<&str> = model
         .entries()
         .into_iter()
         .filter(|entry| entry.kind == "node")
-        .map(|entry| entry.name.to_string())
+        .map(|entry| entry.name)
         .collect();
     let mut found = BTreeSet::new();
     for key in list(&model.answer["keys"]) {
@@ -77,26 +79,25 @@ fn headers(model: &Model, start: usize, offset: usize) -> Vec<Value> {
         if !matches!(kind, "table" | "list" | "free") || key["key"] == "nodes" {
             continue;
         }
-        let path: Vec<String> = [strings(&key["table"]), vec![string(&key["key"])]].concat();
-        let each: Vec<Vec<String>> = if path.iter().any(|step| step == "*") {
-            nodes
-                .iter()
-                .map(|node| {
-                    path.iter()
-                        .map(|s| if s == "*" { node.clone() } else { s.clone() })
-                        .collect()
-                })
-                .collect()
-        } else {
-            vec![path]
-        };
-        for path in each {
-            let joined = path.join(".");
-            found.insert(if kind == "list" {
-                format!("[[{joined}]]")
+        let mut path = strings(&key["table"]);
+        path.push(key["key"].as_str().unwrap_or_default());
+        let header = |steps: &[&str]| {
+            if kind == "list" {
+                format!("[[{}]]", Joined(steps, "."))
             } else {
-                format!("[{joined}]")
-            });
+                format!("[{}]", Joined(steps, "."))
+            }
+        };
+        if path.contains(&"*") {
+            for node in &nodes {
+                let steps: Vec<&str> = path
+                    .iter()
+                    .map(|step| if *step == "*" { *node } else { *step })
+                    .collect();
+                found.insert(header(&steps));
+            }
+        } else {
+            found.insert(header(&path));
         }
     }
     for node in &nodes {
@@ -117,20 +118,15 @@ fn headers(model: &Model, start: usize, offset: usize) -> Vec<Value> {
 fn keys(
     model: &Model,
     table: &Value,
-    header: &[String],
-    section: &[String],
+    header: &[&str],
+    section: &[&str],
     roles: &dyn Fn() -> Vec<String>,
 ) -> Vec<Value> {
-    let written: BTreeSet<String> = list(&table["keys"])
+    let written: BTreeSet<&str> = list(&table["keys"])
         .iter()
-        .filter_map(|key| {
-            list(&key["key"])
-                .first()
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
+        .filter_map(|key| list(&key["key"]).first().and_then(Value::as_str))
         .collect();
-    if header.last().map(String::as_str) == Some("tuning") {
+    if header.last() == Some(&"tuning") {
         return list(&model.tuning()["settings"])
             .iter()
             .filter(|setting| !written.contains(setting["name"].as_str().unwrap_or_default()))
@@ -139,7 +135,7 @@ fn keys(
                     "label": setting["name"], "kind": 10,
                     "detail": format!("{} · {}", setting["kind"], setting["presence"]),
                     "documentation": setting["meaning"],
-                    "insertText": format!("{} = ", string(&setting["name"])),
+                    "insertText": format!("{} = ", setting["name"].as_str().unwrap_or_default()),
                 })
             })
             .collect();
@@ -149,9 +145,9 @@ fn keys(
 
 fn key_items(
     model: &Model,
-    header: &[String],
-    section: &[String],
-    written: &BTreeSet<String>,
+    header: &[&str],
+    section: &[&str],
+    written: &BTreeSet<&str>,
     roles: &dyn Fn() -> Vec<String>,
 ) -> Vec<Value> {
     model
@@ -160,28 +156,27 @@ fn key_items(
         .filter(|key| !written.contains(key["key"].as_str().unwrap_or_default()))
         .filter(|key| !matches!(key["kind"].as_str(), Some("list" | "free")))
         .map(|key| {
-            let name = string(&key["key"]);
+            let name = key["key"].as_str().unwrap_or_default();
             let kind = key["kind"].as_str().unwrap_or_default();
-            let choices = reference_choices(model, section, std::slice::from_ref(&name))
-                .unwrap_or_else(|| match kind {
-                    "roles" => roles(),
-                    _ => strings(&key["choices"]),
-                });
+            let inserted = match reference_choices(model, section, &[name]) {
+                Some(names) => snippet(kind, &names),
+                None if kind == "roles" => snippet(kind, &roles()),
+                None => snippet(kind, &strings(&key["choices"])),
+            };
             let required = if key["required"] == true {
                 " · required"
             } else {
                 ""
             };
-            let within = format!("In [{}]", header.join("."));
             let documentation = match key["meaning"].as_str() {
-                Some(meaning) => format!("{meaning}\n\n{within}"),
-                None => within,
+                Some(meaning) => format!("{meaning}\n\nIn [{}]", Joined(header, ".")),
+                None => format!("In [{}]", Joined(header, ".")),
             };
             json!({
                 "label": name, "kind": 10,
                 "detail": format!("{kind}{required}"),
                 "documentation": documentation,
-                "insertText": format!("{name} = {}", snippet(kind, &choices)),
+                "insertText": format!("{name} = {inserted}"),
                 "insertTextFormat": 2,
             })
         })
@@ -190,7 +185,7 @@ fn key_items(
 
 /// The cases a one-key table such as a Subscription's `destination` is
 /// keyed by, each with the names it may take.
-fn cases(model: &Model, header: &[String], section: &[String], outer: &str) -> Vec<Value> {
+fn cases(model: &Model, header: &[&str], section: &[&str], outer: &str) -> Vec<Value> {
     let Some(variant) = model
         .keys_of(header)
         .into_iter()
@@ -201,8 +196,7 @@ fn cases(model: &Model, header: &[String], section: &[String], outer: &str) -> V
     strings(&variant["choices"])
         .into_iter()
         .map(|case| {
-            let key = [outer.to_string(), case.clone()];
-            let names = reference_choices(model, section, &key).unwrap_or_default();
+            let names = reference_choices(model, section, &[outer, case]).unwrap_or_default();
             json!({
                 "label": case, "kind": 20,
                 "insertText": format!("{case} = {}", snippet("text", &names)),
@@ -212,42 +206,52 @@ fn cases(model: &Model, header: &[String], section: &[String], outer: &str) -> V
         .collect()
 }
 
-/// What follows `key = ` for a value of `kind`.
-fn snippet(kind: &str, choices: &[String]) -> String {
-    let one_of = || {
-        choices
-            .iter()
-            .map(|c| c.replace(',', "\\,").replace('|', "\\|"))
-            .collect::<Vec<_>>()
-            .join(",")
-    };
-    match kind {
-        _ if !choices.is_empty() && kind == "variant" => {
-            format!("{{ ${{1|{}|}} = \"$2\" }}", one_of())
-        }
-        _ if !choices.is_empty() => format!("\"${{1|{}|}}\"", one_of()),
-        "boolean" => "${1|true,false|}".to_string(),
-        "integer" | "float" => "${1:0}".to_string(),
-        "array" => "[$1]".to_string(),
-        "table" => "{ $1 }".to_string(),
-        _ => "\"$1\"".to_string(),
+/// What follows `key = ` for a value of `kind`: a fixed snippet where there
+/// are no choices, else the choices, each `,` and `|` in them escaped,
+/// written once into the snippet that offers them.
+fn snippet(kind: &str, choices: &[impl AsRef<str>]) -> Cow<'static, str> {
+    if choices.is_empty() {
+        return Cow::Borrowed(match kind {
+            "boolean" => "${1|true,false|}",
+            "integer" | "float" => "${1:0}",
+            "array" => "[$1]",
+            "table" => "{ $1 }",
+            _ => "\"$1\"",
+        });
     }
+    let (open, close) = if kind == "variant" {
+        ("{ ${1|", "|} = \"$2\" }")
+    } else {
+        ("\"${1|", "|}\"")
+    };
+    let mut written = String::from(open);
+    for (at, choice) in choices.iter().enumerate() {
+        if at > 0 {
+            written.push(',');
+        }
+        for letter in choice.as_ref().chars() {
+            if matches!(letter, ',' | '|') {
+                written.push('\\');
+            }
+            written.push(letter);
+        }
+    }
+    written.push_str(close);
+    Cow::Owned(written)
 }
 
 /// The names a reference at `key` of the table at `section` may take; in a
 /// sub-table, such as a Location's `[accept]`, the reference its entry holds
 /// under the sub-table's key.
-fn reference_choices(model: &Model, section: &[String], key: &[String]) -> Option<Vec<String>> {
+fn reference_choices<'m>(model: &'m Model, section: &[&str], key: &[&str]) -> Option<Vec<&'m str>> {
     (0..section.len()).rev().find_map(|keep| {
         let holder = &section[..=keep];
         let key = [&section[keep + 1..], key].concat();
-        let found: BTreeSet<String> = model
+        let found: BTreeSet<&str> = model
             .references()
             .iter()
-            .filter(|reference| {
-                strings(&reference["holder"]) == holder && strings(&reference["key"]) == key
-            })
-            .flat_map(|reference| strings(&reference["choices"]))
+            .filter(|reference| says(&reference["holder"], holder) && says(&reference["key"], &key))
+            .flat_map(|reference| list(&reference["choices"]).iter().filter_map(Value::as_str))
             .collect();
         (!found.is_empty()).then(|| found.into_iter().collect())
     })
@@ -257,9 +261,9 @@ fn reference_choices(model: &Model, section: &[String], key: &[String]) -> Optio
 /// word, true or false, or a filter's properties and operators.
 fn values(
     model: &Model,
-    header: &[String],
-    section: &[String],
-    key: &[String],
+    header: &[&str],
+    section: &[&str],
+    key: &[&str],
     typed: &str,
     roles: &dyn Fn() -> Vec<String>,
 ) -> Vec<Value> {
@@ -267,9 +271,9 @@ fn values(
         typed.trim_start().starts_with(['"', '\'']) || typed.contains('[') && typed.contains('"');
     let word = |text: &str, kind: u8| {
         let insert = if quoted {
-            text.to_string()
+            Cow::Borrowed(text)
         } else {
-            format!("\"{text}\"")
+            Cow::Owned(format!("\"{text}\""))
         };
         json!({ "label": text, "kind": kind, "insertText": insert })
     };
@@ -282,16 +286,13 @@ fn values(
     if let Some(names) = reference_choices(model, section, key) {
         return names.iter().map(|name| word(name, 18)).collect();
     }
-    let (name, within) = key
-        .split_last()
-        .map_or((String::new(), Vec::new()), |(n, w)| {
-            (n.clone(), w.to_vec())
-        });
-    let declared = model
-        .keys_of(&[header.to_vec(), within].concat())
+    let (name, within) = key.split_last().unwrap_or((&"", &[]));
+    let table = [header, within].concat();
+    let Some(declared) = model
+        .keys_of(&table)
         .into_iter()
-        .find(|known| known["key"] == name.as_str());
-    let Some(declared) = declared else {
+        .find(|known| known["key"] == *name)
+    else {
         return Vec::new();
     };
     match declared["kind"].as_str() {
@@ -300,42 +301,39 @@ fn values(
             .map(|b| json!({ "label": b, "kind": 12 }))
             .collect(),
         Some("roles") => roles().iter().map(|role| word(role, 20)).collect(),
-        _ => strings(&declared["choices"])
+        _ => list(&declared["choices"])
             .iter()
+            .filter_map(Value::as_str)
             .map(|choice| word(choice, 20))
             .collect(),
     }
 }
 
 /// The properties the file's filters compare and the operators a filter
-/// row offers, from every Xmip Application's routes.
-fn filter_words(model: &Model) -> Vec<String> {
+/// row offers, from every Xmip Application's routes, in order and once.
+fn filter_words(model: &Model) -> BTreeSet<&str> {
     let mut words = BTreeSet::new();
     for view in list(&model.answer["views"]) {
         for entry in list(&view["entries"]) {
             let routes = &entry["routes"];
-            words.extend(strings(&routes["operators"]));
+            words.extend(list(&routes["operators"]).iter().filter_map(Value::as_str));
             for node in list(&routes["nodes"]) {
                 properties(&node["filter"], &mut words);
             }
         }
     }
-    words.into_iter().collect()
+    words
 }
 
-fn properties(part: &Value, words: &mut BTreeSet<String>) {
+fn properties<'v>(part: &'v Value, words: &mut BTreeSet<&'v str>) {
     match part {
         Value::Object(fields) => {
             if let Some(Value::String(property)) = fields.get("property") {
-                words.insert(property.clone());
+                words.insert(property);
             }
             fields.values().for_each(|inner| properties(inner, words));
         }
         Value::Array(items) => items.iter().for_each(|inner| properties(inner, words)),
         _ => {}
     }
-}
-
-fn string(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_string()
 }

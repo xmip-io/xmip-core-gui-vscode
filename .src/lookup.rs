@@ -7,18 +7,20 @@
 //! `rename`, which renames the entry and every name that stands for it. What
 //! is here is the protocol's shapes around them.
 
+use std::fmt::{self, Display};
+
 use serde_json::{Value, json};
 
 use crate::designer::{Unanswered, text_edit};
 use crate::edit;
-use crate::model::{Entry, Model, bytes, list, strings};
+use crate::model::{Entry, Joined, Model, bytes, list, says, strings};
 use crate::runtime::Runtime;
 use crate::text::{holds, range, unquoted};
 
 /// Where the definition of what is at `offset` is: the entry a reference
 /// names, or the entry itself on its name.
 #[must_use]
-pub fn definition(model: &Model, uri: &str, offset: usize) -> Value {
+pub(crate) fn definition(model: &Model, uri: &str, offset: usize) -> Value {
     let section = target_at(model, offset);
     section
         .and_then(|section| model.name_of(&section))
@@ -28,7 +30,7 @@ pub fn definition(model: &Model, uri: &str, offset: usize) -> Value {
 /// Every place that names what is at `offset`, and its declaration when
 /// `declaration`.
 #[must_use]
-pub fn references(model: &Model, uri: &str, offset: usize, declaration: bool) -> Value {
+pub(crate) fn references(model: &Model, uri: &str, offset: usize, declaration: bool) -> Value {
     let Some(section) = target_at(model, offset) else {
         return json!([]);
     };
@@ -41,12 +43,12 @@ pub fn references(model: &Model, uri: &str, offset: usize, declaration: bool) ->
     if declaration && let Some(at) = model.name_of(&section) {
         found.insert(0, location(model, uri, at));
     }
-    json!(found)
+    Value::Array(found)
 }
 
 /// The section of what is at `offset`: what a reference there names, or
 /// the entry whose name or header is there.
-fn target_at(model: &Model, offset: usize) -> Option<Vec<String>> {
+fn target_at(model: &Model, offset: usize) -> Option<Vec<&str>> {
     if let Some((reference, _)) = model.reference_at(offset) {
         let target = strings(&reference["target"]);
         return (!target.is_empty()).then_some(target);
@@ -56,7 +58,7 @@ fn target_at(model: &Model, offset: usize) -> Option<Vec<String>> {
 
 /// What the hover at `offset` says, where it says anything.
 #[must_use]
-pub fn hover(model: &Model, offset: usize) -> Option<Value> {
+pub(crate) fn hover(model: &Model, offset: usize) -> Option<Value> {
     let said = if let Some((reference, _)) = model.reference_at(offset) {
         referenced(model, reference)
     } else if let Some(entry) = model.declaration_at(offset) {
@@ -72,14 +74,16 @@ fn referenced(model: &Model, reference: &Value) -> String {
     let name = reference["name"].as_str().unwrap_or_default();
     let target = strings(&reference["target"]);
     if let Some(entry) = model.entry(&target) {
-        let at = target.join(".");
         format!(
-            "**{names}** `{name}`, declared at `{at}`\n\n{}",
-            fields(&entry)
+            "**{names}** `{name}`, declared at `{}`\n\n{}",
+            Joined(&target, "."),
+            fields(entry.value)
         )
     } else {
-        let choices = strings(&reference["choices"]).join("`, `");
-        format!("No {names} named `{name}` is declared here.\n\nDeclared: `{choices}`")
+        format!(
+            "No {names} named `{name}` is declared here.\n\nDeclared: `{}`",
+            Joined(&strings(&reference["choices"]), "`, `")
+        )
     }
 }
 
@@ -90,22 +94,27 @@ fn declared(model: &Model, entry: &Entry<'_>) -> String {
         entry.title,
         entry.name,
         entry.scope,
-        fields(entry)
+        fields(entry.value)
     )
 }
 
-fn fields(entry: &Entry<'_>) -> String {
-    list(&entry.value["fields"])
-        .iter()
-        .map(|field| {
-            let key = strings(&field["key"]).join(".");
-            format!(
-                "- `{key} = {}`",
+/// An entry's fields, a ``- `key = value` `` line each, written where they
+/// are said.
+fn fields(entry: &Value) -> impl Display {
+    fmt::from_fn(move |f| {
+        for (at, field) in list(&entry["fields"]).iter().enumerate() {
+            if at > 0 {
+                f.write_str("\n")?;
+            }
+            write!(
+                f,
+                "- `{} = {}`",
+                Joined(&strings(&field["key"]), "."),
                 field["value"].as_str().unwrap_or_default()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+            )?;
+        }
+        Ok(())
+    })
 }
 
 /// What the key under `offset` is, from the keys its table may hold.
@@ -116,18 +125,19 @@ fn key_at(model: &Model, offset: usize) -> Option<String> {
     })?;
     let path = strings(&written["key"]);
     let (name, within) = path.split_last()?;
-    let header = [strings(&table["table"]), within.to_vec()].concat();
-    if header.last().map(String::as_str) == Some("tuning") {
+    let mut header = strings(&table["table"]);
+    header.extend_from_slice(within);
+    if header.last() == Some(&"tuning") {
         let setting = list(&model.tuning()["settings"])
             .iter()
-            .find(|s| s["name"] == name.as_str())?;
+            .find(|s| s["name"] == *name)?;
         let meaning = setting["meaning"].as_str().unwrap_or_default();
         return Some(format!("**{name}** — {}\n\n{meaning}", setting["kind"]));
     }
     let key = model
         .keys_of(&header)
         .into_iter()
-        .find(|key| key["key"] == name.as_str())?;
+        .find(|key| key["key"] == *name)?;
     let kind = key["kind"].as_str().unwrap_or_default();
     let required = if key["required"] == true {
         ", required"
@@ -135,39 +145,39 @@ fn key_at(model: &Model, offset: usize) -> Option<String> {
         ""
     };
     let choices = strings(&key["choices"]);
-    let choices = if choices.is_empty() {
-        String::new()
-    } else {
-        format!("\n\nOne of `{}`", choices.join("`, `"))
-    };
     let section = strings(&table["section"]);
     let names = model
         .references()
         .iter()
-        .find(|r| strings(&r["holder"]) == section && strings(&r["key"]) == path)
-        .map_or_default(|r| format!("\n\nNames a {}.", r["names"].as_str().unwrap_or_default()));
-    let meaning = key["meaning"]
-        .as_str()
-        .map_or_default(|meaning| format!("\n\n{meaning}"));
-    let header = header.join(".");
-    Some(format!(
-        "**{name}** — {kind}{required}{choices}{names}{meaning}\n\nIn `[{header}]`."
-    ))
+        .find(|r| says(&r["holder"], &section) && says(&r["key"], &path))
+        .map(|r| r["names"].as_str().unwrap_or_default());
+    let meaning = key["meaning"].as_str();
+    let said = fmt::from_fn(|f| {
+        write!(f, "**{name}** — {kind}{required}")?;
+        if !choices.is_empty() {
+            write!(f, "\n\nOne of `{}`", Joined(&choices, "`, `"))?;
+        }
+        if let Some(names) = names {
+            write!(f, "\n\nNames a {names}.")?;
+        }
+        if let Some(meaning) = meaning {
+            write!(f, "\n\n{meaning}")?;
+        }
+        write!(f, "\n\nIn `[{}]`.", Joined(&header, "."))
+    });
+    Some(said.to_string())
 }
 
 /// The outline: every entry, each within the entry it belongs to.
 #[must_use]
-pub fn symbols(model: &Model) -> Value {
+pub(crate) fn symbols(model: &Model) -> Value {
     let entries = model.entries();
-    let roots: Vec<&Entry<'_>> = entries
-        .iter()
-        .filter(|entry| parent(&entries, entry).is_none())
-        .collect();
-    json!(
-        roots
-            .into_iter()
+    Value::Array(
+        entries
+            .iter()
+            .filter(|entry| parent(&entries, entry).is_none())
             .map(|entry| symbol(model, &entries, entry))
-            .collect::<Vec<_>>()
+            .collect(),
     )
 }
 
@@ -185,7 +195,7 @@ fn symbol(model: &Model, entries: &[Entry<'_>], entry: &Entry<'_>) -> Value {
         .filter(|child| parent(entries, child).is_some_and(|p| p.section == entry.section))
         .map(|child| symbol(model, entries, child))
         .collect();
-    let extent = |section: &[String]| model.table(section).and_then(|w| bytes(&w["extent"]));
+    let extent = |section: &[&str]| model.table(section).and_then(|w| bytes(&w["extent"]));
     let mut whole = extent(&entry.section).unwrap_or([0, 0]);
     for inner in entries
         .iter()
@@ -206,18 +216,20 @@ fn symbol(model: &Model, entries: &[Entry<'_>], entry: &Entry<'_>) -> Value {
         "subscription" => 24,
         _ => 23,
     };
-    json!({
+    let mut symbol = json!({
         "name": if entry.name.is_empty() { "(unnamed)" } else { entry.name },
         "detail": format!("{} · {}", entry.title, entry.scope),
         "kind": kind,
         "range": range(&model.text, whole),
         "selectionRange": range(&model.text, chosen),
-        "children": children,
-    })
+    });
+    // Moved in, never copied: each level of the outline holds the ones below.
+    symbol["children"] = Value::Array(children);
+    symbol
 }
 
 /// What a rename at `offset` renames: its section and the name's bytes.
-fn renamed_at(model: &Model, offset: usize) -> Option<(Vec<String>, [usize; 2])> {
+fn renamed_at(model: &Model, offset: usize) -> Option<(Vec<&str>, [usize; 2])> {
     if let Some((reference, at)) = model.reference_at(offset) {
         let target = strings(&reference["target"]);
         return (!target.is_empty()).then(|| (target, unquoted(&model.text, at)));
@@ -230,7 +242,7 @@ fn renamed_at(model: &Model, offset: usize) -> Option<(Vec<String>, [usize; 2])>
 
 /// `textDocument/prepareRename`: the name under `offset`, if it renames.
 #[must_use]
-pub fn prepare_rename(model: &Model, offset: usize) -> Value {
+pub(crate) fn prepare_rename(model: &Model, offset: usize) -> Value {
     renamed_at(model, offset).map_or(Value::Null, |(_, at)| {
         json!({ "range": range(&model.text, at), "placeholder": &model.text[at[0]..at[1]] })
     })
@@ -240,7 +252,7 @@ pub fn prepare_rename(model: &Model, offset: usize) -> Value {
 ///
 /// # Errors
 /// Nothing renames at `offset`, or the runtime refused the name.
-pub fn rename(
+pub(crate) fn rename(
     runtime: &Runtime,
     model: &Model,
     uri: &str,
@@ -248,7 +260,7 @@ pub fn rename(
     name: &str,
 ) -> Result<Value, Unanswered> {
     let (section, _) = renamed_at(model, offset)
-        .ok_or_else(|| Unanswered::Refused("nothing to rename here".to_string()))?;
+        .ok_or_else(|| Unanswered::Refused("nothing to rename here".to_owned()))?;
     let edited = edit::made(runtime, &model.text, &edit::rename(&section, name))?;
     Ok(json!({ "changes": { uri: [text_edit(&model.text, &edited)] } }))
 }

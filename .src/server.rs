@@ -8,31 +8,25 @@
 //! held and never reported on. The designer's requests, over the cluster's
 //! one `cluster.xmip`, are `designer.rs`'s (ADR-0064, amendment 2026-10-03).
 //!
-//! What it does to the runtime is audited (ADR-0062): a library loaded as
-//! `load-runtime`, and a library that could not be loaded or a validation
-//! the runtime could not answer as a failure of `load-runtime` or `validate`
-//! — once per reason, because the server retries on every keystroke and the
-//! same reason a hundred times is one failure.
+//! What it does to the runtime is audited (ADR-0062), by the runtime's
+//! loader (`loader.rs`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use xaudit::AuditError;
-use xaudit::emit::AuditOutcome;
 use xaudit::program_audit::ProgramAudit;
-use xcore::{ExecutionPhase, Severity};
 
 use crate::designer::{self, Unanswered};
 use crate::diagnostic;
-
-use crate::runtime::{Runtime, Validation};
+use crate::loader::Loader;
+use crate::model::Model;
 use crate::{language, process, settings};
 use net::rpc::code::{INVALID_PARAMS, METHOD_NOT_FOUND};
 use net::rpc::{error, notification, response};
 
 /// The name the server reports to the client.
-pub const NAME: &str = "xmip-lsp";
+pub(crate) const NAME: &str = "xmip-lsp";
 
 /// The runtime library could not be reached; the message says why.
 pub(crate) const RUNTIME_UNAVAILABLE: i64 = -32001;
@@ -40,26 +34,22 @@ pub(crate) const RUNTIME_UNAVAILABLE: i64 = -32001;
 pub(crate) const REFUSED: i64 = -32002;
 
 /// What every validation says when no runtime library was named.
-pub const NOT_NAMED: &str = "no runtime library was named: set the setting xmip.runtime.library \
-    to the full path of the runtime's native library — xmip_core_operate.dll on Windows, \
-    libxmip_core_operate.so on Linux, libxmip_core_operate.dylib on macOS — which cargo build \
-    leaves in target/debug at the estate's root; or start the server with \
-    --runtime <path>";
+pub(crate) const NOT_NAMED: &str = "no runtime library was named: set the setting \
+    xmip.runtime.library to the full path of the runtime's native library — \
+    xmip_core_operate.dll on Windows, libxmip_core_operate.so on Linux, \
+    libxmip_core_operate.dylib on macOS — which cargo build leaves in target/debug at the \
+    estate's root; or start the server with --runtime <path>";
 
 /// The server's state between messages.
-pub struct Server {
-    runtime_path: Option<PathBuf>,
-    pub(crate) runtime: Option<Runtime>,
+pub(crate) struct Server {
+    /// The runtime library, loaded the first time a request needs it.
+    pub(crate) loader: Loader,
     pub(crate) documents: HashMap<String, String>,
     /// The runtime's reading of each document, read again when it changes.
-    pub(crate) models: HashMap<String, crate::model::Model>,
+    pub(crate) models: HashMap<String, Model>,
     /// The id of the next request the server sends the client.
     pub(crate) asked: u64,
     shut_down: bool,
-    audit: ProgramAudit,
-    /// The last failure audited, so one repeated on every validation is
-    /// recorded once; cleared when the runtime loads.
-    audited: Option<String>,
 }
 
 impl Server {
@@ -71,29 +61,26 @@ impl Server {
     /// finds nothing on its own (ADR-0052, amendment 2026-09-24). What it
     /// does to the runtime is recorded in `audit`.
     #[must_use]
-    pub fn new(runtime_path: Option<PathBuf>, audit: ProgramAudit) -> Self {
+    pub(crate) fn new(runtime_path: Option<PathBuf>, audit: ProgramAudit) -> Self {
         Self {
-            runtime_path,
-            runtime: None,
+            loader: Loader::new(runtime_path, audit),
             documents: HashMap::new(),
             models: HashMap::new(),
             asked: 0,
             shut_down: false,
-            audit,
-            audited: None,
         }
     }
 
     /// Whether the client has asked the server to shut down.
     #[must_use]
-    pub fn is_shut_down(&self) -> bool {
+    pub(crate) fn is_shut_down(&self) -> bool {
         self.shut_down
     }
 
     /// Handle one message, appending what goes back to the client to `out`.
     /// `Some(code)` when the client has said `exit`: 0 after a shutdown,
     /// 1 without one, as the protocol specifies.
-    pub fn handle(&mut self, message: &Value, out: &mut Vec<Value>) -> Option<i32> {
+    pub(crate) fn handle(&mut self, message: &Value, out: &mut Vec<Value>) -> Option<i32> {
         let method = message["method"].as_str().unwrap_or_default();
         let params = &message["params"];
         let id = message.get("id").filter(|id| !id.is_null());
@@ -105,17 +92,26 @@ impl Server {
                 out.push(response(id, &Value::Null));
             }
             "exit" => return Some(i32::from(!self.shut_down)),
-            "textDocument/didOpen" => self.opened(params, out),
-            "textDocument/didChange" => self.changed(params, out),
-            "textDocument/didSave" => self.saved(params, out),
-            "textDocument/didClose" => self.closed(params, out),
+            "textDocument/didOpen" => {
+                let text = params["textDocument"]["text"].as_str().unwrap_or_default();
+                self.held(uri_of(params), Some(text), out);
+            }
+            // Full synchronization: the last change carries the whole text.
+            "textDocument/didChange" => {
+                let text = params["contentChanges"]
+                    .as_array()
+                    .and_then(|changes| changes.last())
+                    .and_then(|change| change["text"].as_str());
+                self.held(uri_of(params), text, out);
+            }
+            "textDocument/didSave" => self.held(uri_of(params), params["text"].as_str(), out),
+            "textDocument/didClose" => self.closed(uri_of(params), out),
             "xmip/validate" => out.push(self.validate_request(id, params)),
             // A client's answer to what the server asked (an edit applied):
             // nothing more to do.
             "" => {}
             method if language::METHODS.contains(&method) => {
-                let id = id.cloned();
-                self.language_request(method, id.as_ref(), params, out);
+                self.language_request(method, id, params, out);
             }
             method if settings::METHODS.contains(&method) => {
                 out.push(self.settings_request(method, id, params));
@@ -134,45 +130,26 @@ impl Server {
         None
     }
 
-    fn opened(&mut self, params: &Value, out: &mut Vec<Value>) {
-        let uri = uri_of(params);
-        let text = params["textDocument"]["text"].as_str().unwrap_or_default();
-
-        self.documents.insert(uri.clone(), text.to_string());
-        self.publish(&uri, out);
-    }
-
-    fn changed(&mut self, params: &Value, out: &mut Vec<Value>) {
-        let uri = uri_of(params);
-
-        // Full synchronization: the last change carries the whole text.
-        if let Some(text) = params["contentChanges"]
-            .as_array()
-            .and_then(|changes| changes.last())
-            .and_then(|change| change["text"].as_str())
-        {
-            self.documents.insert(uri.clone(), text.to_string());
+    /// Hold `text`, where the message carries one, as the document at
+    /// `uri` — in the room the document already has — and publish what the
+    /// runtime says of it.
+    fn held(&mut self, uri: &str, text: Option<&str>, out: &mut Vec<Value>) {
+        if let Some(text) = text {
+            if let Some(held) = self.documents.get_mut(uri) {
+                held.clear();
+                held.push_str(text);
+            } else {
+                self.documents.insert(uri.to_owned(), text.to_owned());
+            }
         }
 
-        self.publish(&uri, out);
+        self.publish(uri, out);
     }
 
-    fn saved(&mut self, params: &Value, out: &mut Vec<Value>) {
-        let uri = uri_of(params);
-
-        if let Some(text) = params["text"].as_str() {
-            self.documents.insert(uri.clone(), text.to_string());
-        }
-
-        self.publish(&uri, out);
-    }
-
-    fn closed(&mut self, params: &Value, out: &mut Vec<Value>) {
-        let uri = uri_of(params);
-
-        self.models.remove(&uri);
-        if self.documents.remove(&uri).is_some() && is_toml(&uri) {
-            out.push(publish_diagnostics(&uri, &[]));
+    fn closed(&mut self, uri: &str, out: &mut Vec<Value>) {
+        self.models.remove(uri);
+        if self.documents.remove(uri).is_some() && is_toml(uri) {
+            out.push(publish_diagnostics(uri, &[]));
         }
     }
 
@@ -183,17 +160,17 @@ impl Server {
             return;
         }
 
-        let Some(text) = self.documents.get(uri).cloned() else {
+        let Some(text) = self.documents.get(uri) else {
             return;
         };
 
-        let diagnostics = match self.validate(&text) {
-            Ok(report) => diagnostic::diagnostics(&report, &text),
+        let diagnostics = match self.loader.validated(text) {
+            Ok((validation, _)) => diagnostic::diagnostics(&validation.report, text),
             Err(reason) => {
                 let message = format!("{NAME}: {reason}");
                 vec![diagnostic::diagnostic(
                     &message,
-                    &diagnostic::range(0, 0, &text),
+                    &diagnostic::range(0, 0, text),
                 )]
             }
         };
@@ -206,8 +183,7 @@ impl Server {
     fn validate_request(&mut self, id: Option<&Value>, params: &Value) -> Value {
         let text = params["text"]
             .as_str()
-            .map(str::to_string)
-            .or_else(|| self.documents.get(&uri_of(params)).cloned());
+            .or_else(|| self.documents.get(uri_of(params)).map(String::as_str));
 
         let Some(text) = text else {
             return error(
@@ -217,7 +193,7 @@ impl Server {
             );
         };
 
-        match self.validated(&text) {
+        match self.loader.validated(text) {
             Ok((validation, source)) => response(
                 id,
                 &json!({
@@ -227,7 +203,7 @@ impl Server {
                     "runtime": source.display().to_string(),
                 }),
             ),
-            Err(reason) => error(id, RUNTIME_UNAVAILABLE, &reason),
+            Err(reason) => error(id, RUNTIME_UNAVAILABLE, &reason.to_string()),
         }
     }
 
@@ -236,27 +212,25 @@ impl Server {
     fn design_request(&mut self, method: &str, id: Option<&Value>, params: &Value) -> Value {
         let document = params["text"]
             .as_str()
-            .map(str::to_string)
-            .or_else(|| self.documents.get(&uri_of(params)).cloned());
+            .or_else(|| self.documents.get(uri_of(params)).map(String::as_str));
         // The Work Process designer needs no runtime: its design formats are
         // the language server's own (`process_design`).
         let answered = if process::METHODS.contains(&method) {
-            process::answer(method, params, document.as_deref())
+            process::answer(method, params, document)
         } else {
-            match self.runtime() {
-                Ok(runtime) => designer::answer(runtime, method, params, document.as_deref()),
-                Err(reason) => return error(id, RUNTIME_UNAVAILABLE, &reason),
+            match self.loader.runtime() {
+                Ok(runtime) => designer::answer(runtime, method, params, document),
+                Err(reason) => return error(id, RUNTIME_UNAVAILABLE, &reason.to_string()),
             }
         };
 
         match answered {
             Ok(result) => response(id, &result),
-            Err(Unanswered::Params(reason)) => error(id, INVALID_PARAMS, &reason),
-            Err(Unanswered::Refused(reason)) => error(id, REFUSED, &reason),
             Err(Unanswered::Unavailable(reason)) => {
-                self.failed("design", &reason);
-                error(id, RUNTIME_UNAVAILABLE, &reason)
+                self.loader.failed("design", &reason);
+                error(id, RUNTIME_UNAVAILABLE, &reason.to_string())
             }
+            Err(why) => unanswered(id, &why),
         }
     }
 
@@ -264,96 +238,31 @@ impl Server {
     /// amendment 2026-09-26): completion, hover and `xmip/technologies`,
     /// over the document the params name.
     fn settings_request(&mut self, method: &str, id: Option<&Value>, params: &Value) -> Value {
-        let document = self.documents.get(&uri_of(params)).cloned();
-        let answered = match self.runtime() {
-            Ok(runtime) => settings::answer(runtime, method, params, document.as_deref(), &[]),
+        let document = self.documents.get(uri_of(params)).map(String::as_str);
+        let answered = match self.loader.runtime() {
+            Ok(runtime) => settings::answer(runtime, method, params, document, &[]),
             Err(reason) => Err(Unanswered::Unavailable(reason)),
         };
 
         match answered {
             Ok(result) => response(id, &result),
-            Err(unanswered) => match settings::quiet(method) {
+            Err(why) => match settings::quiet(method) {
                 // A completion or a hover the runtime cannot serve offers
                 // nothing; the diagnostics already say why.
                 Some(nothing) => response(id, &nothing),
-                None => match unanswered {
-                    Unanswered::Params(reason) => error(id, INVALID_PARAMS, &reason),
-                    Unanswered::Refused(reason) => error(id, REFUSED, &reason),
-                    Unanswered::Unavailable(reason) => error(id, RUNTIME_UNAVAILABLE, &reason),
-                },
+                None => unanswered(id, &why),
             },
         }
     }
-
-    fn validate(&mut self, text: &str) -> Result<String, String> {
-        self.validated(text)
-            .map(|(validation, _)| validation.report)
-    }
-
-    /// What the runtime said of `text`, and the library that said it; a
-    /// runtime that could not answer is audited as the failure to `validate`.
-    fn validated(&mut self, text: &str) -> Result<(Validation, PathBuf), String> {
-        let runtime = self.runtime()?;
-        let source = runtime.source().to_path_buf();
-        let answered = runtime.validate(text);
-
-        match answered {
-            Ok(validation) => Ok((validation, source)),
-            Err(reason) => {
-                self.failed("validate", &reason);
-                Err(reason)
-            }
-        }
-    }
-
-    pub(crate) fn runtime(&mut self) -> Result<&Runtime, String> {
-        if self.runtime.is_none() {
-            let loading = self
-                .runtime_path
-                .as_ref()
-                .ok_or_else(|| NOT_NAMED.to_string())
-                .and_then(|path| Runtime::load(path));
-            let loaded = match loading {
-                Ok(loaded) => loaded,
-                Err(reason) => {
-                    self.failed("load-runtime", &reason);
-                    return Err(reason);
-                }
-            };
-            let library = loaded.source().display().to_string();
-            eprintln!("{NAME}: loaded {library}");
-            kept(self.audit.record(
-                "load-runtime",
-                ExecutionPhase::Finished,
-                Severity::Information,
-                None,
-                BTreeMap::from([("library".to_string(), library)]),
-            ));
-            self.audited = None;
-            self.runtime = Some(loaded);
-        }
-
-        self.runtime
-            .as_ref()
-            .ok_or_else(|| "no runtime".to_string())
-    }
-
-    /// Audit `reason` as the failure of `action`, unless it is the failure
-    /// audited last.
-    fn failed(&mut self, action: &str, reason: &str) {
-        if self.audited.as_deref() == Some(reason) {
-            return;
-        }
-        self.audited = Some(reason.to_string());
-        kept(self.audit.failed(action, reason));
-    }
 }
 
-/// A record neither the audit sink nor the operating system's log kept is
-/// said on stderr, which the editor shows in the server's output channel.
-pub fn kept(outcome: Result<AuditOutcome, AuditError>) {
-    if let Err(error) = outcome {
-        eprintln!("{NAME}: audit: {error}");
+/// The error answering a request with `why`, its code saying which of the
+/// three it was.
+pub(crate) fn unanswered(id: Option<&Value>, why: &Unanswered) -> Value {
+    match why {
+        Unanswered::Params(reason) => error(id, INVALID_PARAMS, reason),
+        Unanswered::Refused(reason) => error(id, REFUSED, reason),
+        Unanswered::Unavailable(reason) => error(id, RUNTIME_UNAVAILABLE, &reason.to_string()),
     }
 }
 
@@ -374,11 +283,8 @@ fn publish_diagnostics(uri: &str, diagnostics: &[Value]) -> Value {
     notification("textDocument/publishDiagnostics", &params)
 }
 
-fn uri_of(params: &Value) -> String {
-    params["textDocument"]["uri"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string()
+fn uri_of(params: &Value) -> &str {
+    params["textDocument"]["uri"].as_str().unwrap_or_default()
 }
 
 pub(crate) fn is_toml(uri: &str) -> bool {

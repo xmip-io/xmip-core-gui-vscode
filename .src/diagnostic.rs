@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 /// for an empty report: a clean document publishes an empty list, which is
 /// how the editor clears what it showed before.
 #[must_use]
-pub fn diagnostics(report: &str, text: &str) -> Vec<Value> {
+pub(crate) fn diagnostics(report: &str, text: &str) -> Vec<Value> {
     problems(report)
         .iter()
         .map(|problem| {
@@ -24,7 +24,7 @@ pub fn diagnostics(report: &str, text: &str) -> Vec<Value> {
 /// One diagnostic with a message and a range, as the protocol shapes it.
 /// Severity 1 is Error: the runtime reports nothing it would start with.
 #[must_use]
-pub fn diagnostic(message: &str, range: &Value) -> Value {
+pub(crate) fn diagnostic(message: &str, range: &Value) -> Value {
     json!({
         "range": range,
         "severity": 1,
@@ -36,7 +36,7 @@ pub fn diagnostic(message: &str, range: &Value) -> Value {
 /// A range covering one whole line of `text`, or an empty range at the line's
 /// start when the document is shorter than the report claims.
 #[must_use]
-pub fn range(line: u32, character: u32, text: &str) -> Value {
+pub(crate) fn range(line: u32, character: u32, text: &str) -> Value {
     let end = text
         .lines()
         .nth(line as usize)
@@ -56,7 +56,7 @@ pub fn range(line: u32, character: u32, text: &str) -> Value {
 /// parse, and whose message spans several lines with a source snippet in the
 /// middle. That prefix is the runtime's own wording, in `service.rs` of
 /// `xmip-core-runtime`.
-fn problems(report: &str) -> Vec<String> {
+fn problems(report: &str) -> Vec<&str> {
     let trimmed = report.trim();
 
     if trimmed.is_empty() {
@@ -64,14 +64,13 @@ fn problems(report: &str) -> Vec<String> {
     }
 
     if trimmed.starts_with("configuration parse failed") {
-        return vec![trimmed.to_string()];
+        return vec![trimmed];
     }
 
     trimmed
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .map(str::to_string)
         .collect()
 }
 
@@ -86,9 +85,11 @@ fn position(problem: &str) -> (u32, u32) {
 
 fn number_after(text: &str, marker: &str) -> Option<u32> {
     let rest = &text[text.find(marker)? + marker.len()..];
-    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let digits = rest
+        .find(|letter: char| !letter.is_ascii_digit())
+        .unwrap_or(rest.len());
 
-    digits.parse().ok()
+    rest[..digits].parse().ok()
 }
 
 #[cfg(test)]

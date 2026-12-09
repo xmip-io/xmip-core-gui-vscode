@@ -15,25 +15,29 @@
 //! `xmip/technologies` `{ technology? }` — the catalogue, or one
 //! technology's declaration, as the runtime answers it.
 
+use std::borrow::Cow;
+
 use abi::ffi::status;
 use serde_json::{Value, json};
 
 use crate::designer::Unanswered;
+use crate::model::Joined;
 use crate::runtime::Runtime;
+use crate::unavailable::Unavailable;
 
 /// The custom request answering the catalogue.
-pub const TECHNOLOGIES: &str = "xmip/technologies";
+pub(crate) const TECHNOLOGIES: &str = "xmip/technologies";
 const COMPLETION: &str = "textDocument/completion";
 const HOVER: &str = "textDocument/hover";
 
 /// The request this file answers itself; its completion and hover are
 /// answered through `language.rs`, beside the cluster file's own.
-pub const METHODS: [&str; 1] = [TECHNOLOGIES];
+pub(crate) const METHODS: [&str; 1] = [TECHNOLOGIES];
 
 /// What `method` answers when the runtime cannot: nothing offered, for a
 /// completion or a hover; `None` for the request, which says why.
 #[must_use]
-pub fn quiet(method: &str) -> Option<Value> {
+pub(crate) fn quiet(method: &str) -> Option<Value> {
     match method {
         COMPLETION => Some(json!([])),
         HOVER => Some(Value::Null),
@@ -47,7 +51,7 @@ pub fn quiet(method: &str) -> Option<Value> {
 /// # Errors
 /// The runtime could not be asked, or refused a technology it does not
 /// carry.
-pub fn answer(
+pub(crate) fn answer(
     runtime: &Runtime,
     method: &str,
     params: &Value,
@@ -87,7 +91,7 @@ pub fn answer(
     }
 
     Ok(if method == COMPLETION {
-        json!(completion(&catalogue, &place))
+        Value::Array(completion(&catalogue, &place))
     } else {
         let written = text.lines().nth(line).unwrap_or_default();
         hover(&catalogue, &place, written).unwrap_or(Value::Null)
@@ -103,12 +107,13 @@ fn catalogue(runtime: &Runtime, technology: &str) -> Result<Value, Unanswered> {
         return Err(Unanswered::Refused(answer.text));
     }
     serde_json::from_str(&answer.text)
-        .map_err(|error| Unanswered::Unavailable(format!("the catalogue is not JSON: {error}")))
+        .map_err(|error| Unanswered::Unavailable(Unavailable::CatalogueNotJson(error)))
 }
 
-/// Which table the cursor is in, as far as settings go.
+/// Which table the cursor is in, as far as settings go: its words borrowed
+/// from the text, but the scheme and a unit's name, which are made.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Place {
+pub(crate) enum Place<'t> {
     /// On the value of a Location's `contract` key: the contracts are
     /// offered. A transport is named by no key: the scheme a Location's
     /// address is entered with chooses it (ADR-0064, amendment 2026-10-28).
@@ -119,9 +124,9 @@ pub enum Place {
         side: &'static str,
         /// The contract the Location names for this table, or the scheme its
         /// address is entered with for its transport's (`net::scheme_of`).
-        technology: Option<String>,
+        technology: Option<Cow<'t, str>>,
         /// The keys already written in the table.
-        written: Vec<String>,
+        written: Vec<&'t str>,
     },
 }
 
@@ -155,10 +160,13 @@ fn own(array: &str) -> &str {
 
 /// Where `line`, at `character`, is in `text`.
 #[must_use]
-pub fn place(text: &str, line: usize, character: usize) -> Option<Place> {
+pub(crate) fn place(text: &str, line: usize, character: usize) -> Option<Place<'_>> {
     let lines: Vec<&str> = text.lines().collect();
     let current = lines.get(line).copied().unwrap_or_default();
-    let before: String = current.chars().take(character).collect();
+    let before = current
+        .char_indices()
+        .nth(character)
+        .map_or(current, |(at, _)| &current[..at]);
 
     if let Some((name, value)) = before.split_once('=')
         && name.trim() == "contract"
@@ -185,48 +193,53 @@ pub fn place(text: &str, line: usize, character: usize) -> Option<Place> {
     } else {
         (table.strip_suffix(".settings")?, "transport")
     };
-    let opening = format!("[[{array}]]");
+    // Back to the line opening the entry, `[[<array>]]`.
     let entry = lines[..header_line]
         .iter()
+        .copied()
         .rev()
-        .take_while(|text| text.trim() != opening);
-    let called = own(array)
-        .strip_prefix("xmip_applications.")
-        .unwrap_or(own(array));
+        .take_while(|text| {
+            text.trim()
+                .strip_prefix("[[")
+                .and_then(|opened| opened.strip_suffix("]]"))
+                != Some(array)
+        });
+    let held = own(array);
+    let called = held.strip_prefix("xmip_applications.").unwrap_or(held);
     let (side, technology) = if CALLS.contains(&called) && key == "transport" {
         // A call to a compiled unit: its unit's declaration, by the name
         // the runtime's views give it, `<module> unit <unit>`.
-        let entry: Vec<&&str> = entry.collect();
+        let entry: Vec<&str> = entry.collect();
         let module = entry.iter().find_map(|text| value_of(text, "module"));
         let unit = entry.iter().find_map(|text| value_of(text, "unit"));
         (
             "both",
             module
                 .zip(unit)
-                .map(|(module, unit)| format!("{module} unit {unit}")),
+                .map(|(module, unit)| Cow::Owned(format!("{module} unit {unit}"))),
         )
     } else {
         let side = LOCATIONS
             .iter()
-            .find(|(name, _)| *name == own(array))
+            .find(|(name, _)| *name == held)
             .map(|(_, side)| *side)?;
         let mut entry = entry;
         let named = if key == "transport" {
             entry
                 .find_map(|text| value_of(text, "address"))
-                .map(|address| net::scheme_of(&address))
+                .map(|address| Cow::Owned(net::scheme_of(address)))
         } else {
-            entry.find_map(|text| value_of(text, key))
+            entry
+                .find_map(|text| value_of(text, key))
+                .map(Cow::Borrowed)
         };
         (side, named)
     };
     let written = lines[header_line + 1..]
         .iter()
+        .copied()
         .take_while(|text| !text.trim_start().starts_with('['))
-        .filter_map(|text| {
-            text.split_once('=')
-                .map(|(name, _)| name.trim().to_string())
-        })
+        .filter_map(|text| text.split_once('=').map(|(name, _)| name.trim()))
         .collect();
 
     Some(Place::Settings {
@@ -237,12 +250,12 @@ pub fn place(text: &str, line: usize, character: usize) -> Option<Place> {
 }
 
 /// The string `key = "…"` holds on `line`, where it is that key's line.
-fn value_of(line: &str, key: &str) -> Option<String> {
+fn value_of<'l>(line: &'l str, key: &str) -> Option<&'l str> {
     let (name, value) = line.split_once('=')?;
     if name.trim() != key {
         return None;
     }
-    Some(value.trim().trim_matches('"').to_string())
+    Some(value.trim().trim_matches('"'))
 }
 
 /// The technologies of a catalogue answer.
@@ -272,48 +285,45 @@ fn applies(setting: &Value, side: &str) -> bool {
 /// completion's detail say it.
 fn summary(setting: &Value) -> String {
     let kind = setting["kind"].as_str().unwrap_or("text");
-    let presence = match setting["presence"].as_str() {
-        Some("default") => format!("default {}", setting["default"]),
-        Some(presence) => presence.to_string(),
-        None => String::new(),
-    };
     let side = setting["applies"].as_str().unwrap_or("both");
-    format!("{kind} · {presence} · {side}")
+    match setting["presence"].as_str() {
+        Some("default") => format!("{kind} · default {} · {side}", setting["default"]),
+        presence => format!("{kind} · {} · {side}", presence.unwrap_or_default()),
+    }
 }
 
 /// What is written after `name = ` for a setting of this kind: a snippet
 /// whose placeholder is the default, where there is one.
-fn snippet(setting: &Value) -> String {
-    let default = &setting["default"];
-    let placeholder = match default {
-        Value::Null => String::new(),
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
+fn snippet(setting: &Value) -> Cow<'static, str> {
+    let placeholder = match &setting["default"] {
+        Value::Null => Cow::Borrowed(""),
+        Value::String(text) => Cow::Borrowed(text.as_str()),
+        other => Cow::Owned(other.to_string()),
     };
     match setting["kind"].as_str() {
-        Some("integer") => format!(
+        Some("integer") => Cow::Owned(format!(
             "${{1:{}}}",
             if placeholder.is_empty() {
                 "0"
             } else {
                 &placeholder
             }
-        ),
-        Some("boolean") => "${1|true,false|}".to_string(),
-        Some("table") => "{ ${1:key} = \"${2}\" }".to_string(),
+        )),
+        Some("boolean") => Cow::Borrowed("${1|true,false|}"),
+        Some("table") => Cow::Borrowed("{ ${1:key} = \"${2}\" }"),
         Some("choice") => {
             let choices: Vec<&str> = setting["choices"]
                 .as_array()
                 .map_or_default(|all| all.iter().filter_map(Value::as_str).collect());
-            format!("\"${{1|{}|}}\"", choices.join(","))
+            Cow::Owned(format!("\"${{1|{}|}}\"", Joined(&choices, ",")))
         }
-        _ => format!("\"${{1:{placeholder}}}\""),
+        _ => Cow::Owned(format!("\"${{1:{placeholder}}}\"")),
     }
 }
 
 /// The completion items at `place`, from `catalogue`.
 #[must_use]
-pub fn completion(catalogue: &Value, place: &Place) -> Vec<Value> {
+pub(crate) fn completion(catalogue: &Value, place: &Place<'_>) -> Vec<Value> {
     match place {
         Place::Naming { capability } => technologies(catalogue)
             .iter()
@@ -337,7 +347,7 @@ pub fn completion(catalogue: &Value, place: &Place) -> Vec<Value> {
                 settings
                     .iter()
                     .filter(|setting| applies(setting, side))
-                    .filter(|setting| !written.iter().any(|name| setting["name"] == name.as_str()))
+                    .filter(|setting| !written.iter().any(|name| setting["name"] == *name))
                     .map(|setting| {
                         json!({
                             "label": setting["name"],
@@ -358,7 +368,7 @@ pub fn completion(catalogue: &Value, place: &Place) -> Vec<Value> {
 /// The hover for the key written on `line` at `place`, from `catalogue`:
 /// what the technology declares of that setting.
 #[must_use]
-pub fn hover(catalogue: &Value, place: &Place, line: &str) -> Option<Value> {
+pub(crate) fn hover(catalogue: &Value, place: &Place<'_>, line: &str) -> Option<Value> {
     let Place::Settings {
         technology: Some(technology),
         ..
@@ -417,8 +427,8 @@ mod tests {
             place,
             Place::Settings {
                 side: "send",
-                technology: Some("kafka".to_string()),
-                written: vec!["topic".to_string()],
+                technology: Some("kafka".into()),
+                written: vec!["topic"],
             }
         );
         assert_eq!(place_outside(), None);
@@ -434,7 +444,7 @@ mod tests {
             place,
             Place::Settings {
                 side: "both",
-                technology: Some("codecs unit Codec".to_string()),
+                technology: Some("codecs unit Codec".into()),
                 written: Vec::new(),
             }
         );
@@ -445,7 +455,7 @@ mod tests {
         assert_eq!(items[0]["label"], "format");
     }
 
-    fn place_outside() -> Option<Place> {
+    fn place_outside() -> Option<Place<'static>> {
         place(NODE, 1, 3)
     }
 

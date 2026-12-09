@@ -4,13 +4,12 @@
 //! resource, its description `xmip-core-node`'s `executable` (ADR-0053,
 //! amendment 2026-12-06).
 
-fn main() {
-    if let Err(problem) = node::executable::linked(
+// A resource that cannot be linked fails the build in its words.
+fn main() -> Result<(), String> {
+    node::executable::linked(
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
         file::linked::icons(".src/icon"),
         file::linked::link,
-    ) {
-        panic!("{problem}");
-    }
+    )
 }

@@ -21,6 +21,8 @@
 //! route — and the text edit, in the protocol's positions.
 
 use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 
 use abi::ffi::status;
 use abi::operate::design::{
@@ -32,9 +34,10 @@ use serde_json::{Value, json};
 
 use crate::runtime::Runtime;
 use crate::text::position;
+use crate::unavailable::Unavailable;
 
 /// The methods this file answers.
-pub const METHODS: [&str; 4] = [VIEWS, FILTER_STRUCTURE, FILTER_TEXT, EDIT];
+pub(crate) const METHODS: [&str; 4] = [VIEWS, FILTER_STRUCTURE, FILTER_TEXT, EDIT];
 
 const VIEWS: &str = "xmip/views";
 const FILTER_STRUCTURE: &str = "xmip/filterStructure";
@@ -50,14 +53,32 @@ const HEIGHT: i64 = 64;
 const MARGIN: i64 = 24;
 
 /// Why a request was not answered.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Unanswered {
+#[derive(Debug)]
+pub(crate) enum Unanswered {
     /// The parameters are not what the method takes.
     Params(String),
     /// The runtime could not be asked.
-    Unavailable(String),
+    Unavailable(Unavailable),
     /// The runtime refused, in its own sentence.
     Refused(String),
+}
+
+impl Display for Unanswered {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Params(said) | Self::Refused(said) => f.write_str(said),
+            Self::Unavailable(why) => Display::fmt(why, f),
+        }
+    }
+}
+
+impl Error for Unanswered {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unavailable(why) => why.source(),
+            Self::Params(_) | Self::Refused(_) => None,
+        }
+    }
 }
 
 /// Answer `method` over `params`. `document` is the cluster's file, the
@@ -65,7 +86,7 @@ pub enum Unanswered {
 ///
 /// # Errors
 /// [`Unanswered`], saying which of the three it was.
-pub fn answer(
+pub(crate) fn answer(
     runtime: &Runtime,
     method: &str,
     params: &Value,
@@ -117,7 +138,7 @@ pub fn answer(
 
 pub(crate) fn ask(
     runtime: &Runtime,
-    entrypoint: &str,
+    entrypoint: &'static str,
     input: &str,
     argument: &str,
 ) -> Result<String, Unanswered> {
@@ -133,13 +154,12 @@ pub(crate) fn ask(
 }
 
 pub(crate) fn parsed(text: &str) -> Result<Value, Unanswered> {
-    serde_json::from_str(text)
-        .map_err(|error| Unanswered::Unavailable(format!("the runtime answered no JSON: {error}")))
+    serde_json::from_str(text).map_err(|error| Unanswered::Unavailable(Unavailable::NoJson(error)))
 }
 
 /// The views with every Xmip Application's routes laid out.
 #[must_use]
-pub fn every_route_laid_out(mut views: Value) -> Value {
+pub(crate) fn every_route_laid_out(mut views: Value) -> Value {
     for view in views["views"].as_array_mut().into_iter().flatten() {
         for entry in view["entries"].as_array_mut().into_iter().flatten() {
             if let Some(routes) = entry.get_mut("routes") {
@@ -153,7 +173,7 @@ pub fn every_route_laid_out(mut views: Value) -> Value {
 /// The graph with every node placed: its column from its place along the
 /// route, its row from its order in that column, and the canvas it needs.
 #[must_use]
-pub fn laid_out(mut routes: Value) -> Value {
+pub(crate) fn laid_out(mut routes: Value) -> Value {
     let mut rows: BTreeMap<i64, i64> = BTreeMap::new();
 
     if let Some(nodes) = routes["nodes"].as_array_mut() {
@@ -179,7 +199,7 @@ pub fn laid_out(mut routes: Value) -> Value {
 /// text they share at the start and at the end, in the protocol's
 /// positions — lines, and UTF-16 code units within a line.
 #[must_use]
-pub fn text_edit(old: &str, new: &str) -> Value {
+pub(crate) fn text_edit(old: &str, new: &str) -> Value {
     let mut prefix = old
         .bytes()
         .zip(new.bytes())
