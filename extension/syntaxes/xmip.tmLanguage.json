@@ -1,0 +1,8 @@
+{
+  "name": "Xmip",
+  "scopeName": "source.xmip",
+  "comment": "A .xmip file is TOML, drawn by the TOML grammar an installed TOML extension gives.",
+  "patterns": [
+    { "include": "source.toml" }
+  ]
+}

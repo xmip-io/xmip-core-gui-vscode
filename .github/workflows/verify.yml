@@ -25,6 +25,11 @@ jobs:
     name: Verify TypeScript shell
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The Node.js major of VS Code's extension host (1.150.0 runs 24.22.3): the
+    # tests run on it, and @types/node is raised within it, never past it
+    # (doc/governance/typescript-style.md in the estate).
+    env:
+      HOST_NODE: 24
     defaults:
       run:
         working-directory: extension
@@ -35,7 +40,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: ${{ env.HOST_NODE }}
           cache: npm
           cache-dependency-path: extension/package-lock.json
 
@@ -44,17 +49,18 @@ jobs:
         run: npm ci
 
       # Every package at its latest release, a major included (CONTRIBUTING),
-      # and the VS Code the extension needs is the one its API types are for.
-      # The lock is written anew from package.json, so a package taken out
-      # of it leaves the lock too.
+      # but @types/node, which stays on the host's Node.js major; and the VS
+      # Code the extension needs is the newest stable release. The lock is
+      # written anew from package.json, so a package taken out of it leaves
+      # the lock too.
       - name: Raise every package to its latest release
         if: ${{ inputs.update }}
         run: |
           rm -f package-lock.json
           npm install $(jq -r '.dependencies // {} | keys[] | . + "@latest"' package.json)
-          npm install --save-dev $(jq -r '.devDependencies // {} | keys[] | . + "@latest"' package.json)
-          types=$(jq -r '.devDependencies["@types/vscode"]' package.json)
-          jq --arg v "$types" '.engines.vscode = $v' package.json > package.json.new
+          npm install --save-dev "@types/node@^${HOST_NODE}" $(jq -r '.devDependencies // {} | keys[] | select(. != "@types/node") | . + "@latest"' package.json)
+          stable=$(curl -fsS https://update.code.visualstudio.com/api/releases/stable | jq -r '.[0]')
+          jq --arg v "^$stable" '.engines.vscode = $v' package.json > package.json.new
           mv package.json.new package.json
 
       - name: Compile

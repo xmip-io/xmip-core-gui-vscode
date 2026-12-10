@@ -123,7 +123,7 @@ main.process {
 .shape text {
     fill: var(--vscode-foreground);
     text-anchor: middle;
-    font-size: 11px;
+    font-size: 0.85em;
     pointer-events: none;
 }
 
@@ -132,11 +132,19 @@ main.process {
 }
 
 .shape text.mark {
-    font-size: 18px;
+    font-size: 1.4em;
 }
 
 .shape {
     cursor: move;
+}
+
+/* A step, a flow or the canvas reached by the keyboard shows it, in the
+   editor's focus color. */
+.shape:focus-visible,
+polyline.flow:focus-visible,
+#canvas:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
 }
 
 polyline.flow {

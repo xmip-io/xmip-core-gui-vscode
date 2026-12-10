@@ -1,39 +1,42 @@
-// What both designers do with xmip-lsp, placed once: ask it, posting a
-// refusal to the webview where it does not answer; and apply the one text
-// edit it answers, unless the document changed meanwhile.
+// What both designers do with xmip-lsp, placed once: ask it, posting its
+// refusal to the webview where it refuses; and apply the one text edit it
+// answers, unless the document changed meanwhile. A refusal is the request's
+// answer, `{ refused }` (server.rs), so nothing here catches one.
 
 import * as vscode from "vscode";
-import type { LanguageClient } from "vscode-languageclient/node";
+import type { LanguageClient, RequestParam, RequestType } from "vscode-languageclient/node";
+import type { DocumentText, Refusal, TextEdit } from "./requests.js";
 
-interface Position {
-  line: number;
-  character: number;
+/** Whether `answer` is the server's refusal. */
+function isRefusal(answer: object): answer is Refusal {
+  return "refused" in answer && typeof answer.refused === "string";
 }
 
-/** What an edit request answers: the one text edit that makes the change. */
-export interface TextEdit {
-  range: { start: Position; end: Position };
-  newText: string;
+/** Tell the webview the request was refused, and why. */
+export async function refuse(webview: vscode.Webview, reason: string): Promise<void> {
+  await webview.postMessage({ type: "refused", reason });
 }
 
-/** The server's answer, or undefined after the refusal was posted. */
-export async function asked<T>(
+/**
+ * The server's answer, or undefined once its refusal was posted. The
+ * parameters are typed as the client types them, by the request alone.
+ */
+export async function asked<P, R extends object>(
   client: LanguageClient | undefined,
   webview: vscode.Webview,
-  method: string,
-  params: object,
-): Promise<T | undefined> {
+  type: RequestType<P, R | Refusal, void>,
+  params: NoInfer<RequestParam<P>>,
+): Promise<R | undefined> {
   if (client === undefined) {
-    await webview.postMessage({ type: "refused", reason: "xmip-lsp is not running." });
+    await refuse(webview, "xmip-lsp is not running.");
     return undefined;
   }
-  try {
-    return await client.sendRequest<T>(method, params);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    await webview.postMessage({ type: "refused", reason });
+  const answer = await client.sendRequest(type, params);
+  if (isRefusal(answer)) {
+    await refuse(webview, answer.refused);
     return undefined;
   }
+  return answer;
 }
 
 /** `answer` made to `document`, where it is still at `version`. */
@@ -44,8 +47,7 @@ export async function applied(
   answer: TextEdit,
 ): Promise<void> {
   if (document.version !== version) {
-    const reason = "The text changed meanwhile; do it again.";
-    await webview.postMessage({ type: "refused", reason });
+    await refuse(webview, "The text changed meanwhile; do it again.");
     return;
   }
   const { start, end } = answer.range;
@@ -59,6 +61,6 @@ export async function applied(
 }
 
 /** The document as a request names it: its uri, and its text as it is now. */
-export function request(document: vscode.TextDocument): object {
+export function request(document: vscode.TextDocument): DocumentText {
   return { textDocument: { uri: document.uri.toString() }, text: document.getText() };
 }

@@ -2,9 +2,10 @@
 
 Validates a cluster's `cluster.xmip`, its Xmip Applications among its
 sections, or a Xmip node configuration through the runtime itself, as you
-edit it. Diagnostics appear
-on open, change and save; **Xmip: Validate node configuration** prints the
-runtime's whole report to the Xmip output channel.
+edit it. Diagnostics appear on open, change and save; **Xmip: Validate node
+configuration** prints the runtime's whole report to the Xmip output
+channel. A `.xmip` file is the Xmip language, colored by the TOML grammar an
+installed TOML extension gives.
 
 A cluster's one file also opens in the **Xmip cluster designer**
 (**Open With...** on any `.xmip` file, or **Xmip: Open in the cluster
@@ -37,14 +38,15 @@ written. The extension reaches no node, so it suggests no secret's names.
 
 A `.bpmn` file opens in the **Xmip Work Process designer**: a Work Process
 drawn in Business Process Model and Notation (BPMN) 2.0 and saved as
-standard BPMN 2.0 XML with its diagram, so other BPMN tools open it. Add steps from the palette, drag them, connect
-them, and set a step's unit call, batch, Correlation or timer and a
-flow's condition in the properties panel; what keeps the design from
-compiling is shown on its step. **Compile** writes the Work Process unit
-beside the design: the crate a node loads once built, and its `[[modules]]`
-entry. The crate takes Xmip's Work Process engine by path, from the Xmip
-working tree `xmip-lsp` was built from, so build it on a machine that holds
-that tree.
+standard BPMN 2.0 XML with its diagram, so other BPMN tools open it. Add
+steps from the palette, drag them, connect them, and set a step's unit call,
+batch, Correlation or timer and a flow's condition in the properties panel;
+what keeps the design from compiling is shown on its step. The keyboard
+reaches the drawing, each step and each flow too: Tab to one, and Enter does
+what a click does. **Compile** writes the Work Process unit beside the
+design: the crate a node loads once built, and its `[[modules]]` entry. The
+crate takes Xmip's Work Process engine by path, from the Xmip working tree
+`xmip-lsp` was built from, so build it on a machine that holds that tree.
 
 The extension is a shell around `xmip-lsp`, a language server that loads the
 runtime's native library and calls the same validation the Xmip desktop tool
@@ -52,7 +54,10 @@ calls. Point `xmip.server.path` at the server and `xmip.runtime.library`,
 required, at the runtime's library — the full path of
 `xmip_core_operate.dll`, `libxmip_core_operate.so` or
 `libxmip_core_operate.dylib`; the server looks for no runtime on its own.
-Nothing is fetched at run time: everything the extension uses is in its
-package.
+Both are this computer's settings, never a workspace's, since each names a
+program the extension starts or loads; in Restricted Mode the extension uses
+no other. `xmip.trace.server` writes the conversation with the server to the
+Xmip output channel. Nothing is fetched at run time: everything the
+extension uses is in its package.
 
 Source and license: <https://github.com/xmip-io/xmip-core-gui-vscode>

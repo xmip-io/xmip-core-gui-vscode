@@ -1,19 +1,33 @@
 {
+  // The webviews' settings (doc/governance/typescript-style.md, section 8):
+  // the extension host's, for the page's native modules, with its DOM and
+  // without Node.js.
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ES2022",
-    "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM"],
-    "outDir": "../out/webview",
     "rootDir": ".",
+    "outDir": "../out/webview",
+    "module": "nodenext",
+    "target": "es2025",
+    "lib": ["es2025", "dom"],
+    "types": [],
+    "sourceMap": true,
     "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noPropertyAccessFromIndexSignature": true,
     "noImplicitReturns": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedIndexedAccess": true,
-    "sourceMap": true
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+    "noEmitOnError": true,
+    "skipLibCheck": true
   },
   "include": ["*.ts"]
 }

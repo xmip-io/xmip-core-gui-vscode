@@ -1,126 +1,59 @@
 // The shell's test, in plain node and offline: no extension host, no VS Code
 // download, no server process. The `vscode` API and the language client are
-// replaced with recording stubs before the extension is loaded, so what is
-// tested is exactly what the shell does — register its command and start the
-// server from the settings — and nothing the server does.
+// served as recording stubs before the extension is loaded, so what is
+// tested is exactly what the shell does (register its commands and start
+// the server from the settings) and nothing the server does.
 
+import "./hooks.js";
 import assert from "node:assert/strict";
-import * as Module from "node:module";
 import { test } from "node:test";
 import type * as vscode from "vscode";
+import { settled } from "./carrier.js";
+import { clients } from "./languageclient.js";
+import {
+  commandsRegistered,
+  editorsRegistered,
+  executed,
+  messages,
+  scripted,
+  settings,
+} from "./vscode.js";
 
-interface ServerOptions {
-  command: string;
-  args: string[];
-}
+const { activate, deactivate } = await import("../extension.js");
 
-/** What the extension asked of the client: constructed, started, stopped. */
-class FakeClient {
-  started = 0;
-  stopped = 0;
+const subscriptions: { dispose(): void }[] = [];
+const context = { subscriptions, extensionUri: { path: "/extension" } };
 
-  constructor(
-    readonly id: string,
-    readonly name: string,
-    readonly server: ServerOptions,
-  ) {
-    clients.push(this);
-  }
-
-  start(): Promise<void> {
-    this.started += 1;
-    return Promise.resolve();
-  }
-
-  stop(): Promise<void> {
-    this.stopped += 1;
-    return Promise.resolve();
-  }
-}
-
-const clients: FakeClient[] = [];
-const commands = new Map<string, () => unknown>();
-const editors = new Map<string, unknown>();
-const executed: unknown[][] = [];
-const settings = new Map<string, string>();
-const messages: string[] = [];
-const disposable = { dispose(): void {} };
-
-const stubVscode = {
-  window: {
-    activeTextEditor: undefined,
-    createOutputChannel: () => ({ ...disposable, appendLine(): void {}, show(): void {} }),
-    showInformationMessage: (message: string) => {
-      messages.push(message);
-      return Promise.resolve(undefined);
-    },
-    registerCustomEditorProvider: (viewType: string, provider: unknown) => {
-      editors.set(viewType, provider);
-      return disposable;
-    },
-  },
-  commands: {
-    registerCommand: (command: string, callback: () => unknown) => {
-      commands.set(command, callback);
-      return disposable;
-    },
-    executeCommand: (...command: unknown[]) => {
-      executed.push(command);
-      return Promise.resolve(undefined);
-    },
-  },
-  workspace: {
-    getConfiguration: () => ({
-      get: (key: string, fallback: string) => settings.get(key) ?? fallback,
-    }),
-    onDidChangeConfiguration: () => disposable,
-  },
-};
-
-const stubClient = { LanguageClient: FakeClient };
-
-// `Module._load` is what every `require` reaches; answering two names from
-// here is the whole extension host this test needs. The namespace import is
-// a read-only view; `Module.Module` is the loader itself.
-interface Loader {
-  _load: (request: string, ...rest: unknown[]) => unknown;
-}
-const loader = (Module as unknown as { Module: Loader }).Module;
-const load = loader._load;
-loader._load = function(request: string, ...rest: unknown[]): unknown {
-  if (request === "vscode") {
-    return stubVscode;
-  }
-  if (request === "vscode-languageclient/node") {
-    return stubClient;
-  }
-  return load.call(this, request, ...rest);
-};
-
-const context = {
-  subscriptions: [] as { dispose(): void }[],
-  extensionUri: { path: "/extension" },
-};
-
-async function extension(): Promise<typeof import("../extension.js")> {
-  return import("../extension.js");
+/** The command `name`, as the extension registered it. */
+function command(name: string): (...given: unknown[]) => unknown {
+  const registered = commandsRegistered.get(name);
+  assert.ok(registered, `${name} is registered`);
+  return registered;
 }
 
 void test("activation registers the command and starts the server from the settings", async () => {
   settings.set("server.path", "C:/xmip/target/debug/xmip-lsp.exe");
   settings.set("runtime.library", "C:/xmip/target/debug/xmip_core_operate.dll");
 
-  const { activate } = await extension();
   await activate(context as unknown as vscode.ExtensionContext);
 
-  assert.ok(commands.has("xmip.validate"), "xmip.validate is registered");
-  assert.ok(commands.has("xmip.openDesigner"), "xmip.openDesigner is registered");
-  assert.ok(commands.has("xmip.openOperations"), "xmip.openOperations is registered");
-  for (const command of ["xmip.add", "xmip.rename", "xmip.delete"]) {
-    assert.ok(commands.has(command), `${command} is registered`);
+  for (
+    const name of [
+      "xmip.validate",
+      "xmip.openDesigner",
+      "xmip.openOperations",
+      "xmip.add",
+      "xmip.rename",
+      "xmip.delete",
+    ]
+  ) {
+    assert.ok(commandsRegistered.has(name), `${name} is registered`);
   }
-  assert.ok(editors.has("xmip.clusterDesigner"), "the cluster designer is registered");
-  assert.ok(editors.has("xmip.processDesigner"), "the Work Process designer is registered");
+  assert.ok(editorsRegistered.has("xmip.clusterDesigner"), "the cluster designer is registered");
+  assert.ok(
+    editorsRegistered.has("xmip.processDesigner"),
+    "the Work Process designer is registered",
+  );
   assert.equal(clients.length, 1);
   assert.equal(clients[0]?.id, "xmip");
   assert.equal(clients[0]?.server.command, "C:/xmip/target/debug/xmip-lsp.exe");
@@ -129,16 +62,16 @@ void test("activation registers the command and starts the server from the setti
     "C:/xmip/target/debug/xmip_core_operate.dll",
   ]);
   assert.equal(clients[0]?.started, 1);
+  assert.deepEqual(clients[0]?.options.documentSelector, [{ scheme: "file", language: "xmip" }]);
   assert.ok(
     context.subscriptions.length >= 2,
     "the channel and the command are disposed with the extension",
   );
 });
 
-void test("deactivate stops the client; an empty runtime setting passes no flag", async () => {
-  const { activate, deactivate } = await extension();
+void test("deactivate disposes of the client; an empty runtime passes no flag", async () => {
   await deactivate();
-  assert.equal(clients[0]?.stopped, 1);
+  assert.equal(clients[0]?.disposed, 1);
 
   settings.set("runtime.library", "");
   await activate(context as unknown as vscode.ExtensionContext);
@@ -148,28 +81,43 @@ void test("deactivate stops the client; an empty runtime setting passes no flag"
   await deactivate();
 });
 
-void test("the command with no editor open says so instead of validating", async () => {
-  const validate = commands.get("xmip.validate");
-  assert.ok(validate, "the command is registered");
+void test("server settings start it again; the Operations Web address does not", async () => {
+  await activate(context as unknown as vscode.ExtensionContext);
+  const before = clients.length;
+  const changed = async (setting: string): Promise<void> => {
+    scripted.configured?.({
+      affectsConfiguration: (section) => setting === section || setting.startsWith(`${section}.`),
+    });
+    await settled();
+  };
 
-  await validate();
+  await changed("xmip.operations.url");
+  assert.equal(clients.length, before);
+
+  await changed("xmip.server.path");
+  assert.equal(clients.length, before + 1);
+  assert.equal(clients[before - 1]?.disposed, 1);
+
+  await changed("xmip.runtime.library");
+  assert.equal(clients.length, before + 2);
+  await deactivate();
+});
+
+void test("the command with no editor open says so instead of validating", async () => {
+  await command("xmip.validate")();
 
   assert.deepEqual(messages, ["Xmip: open a node configuration first."]);
 });
 
 void test("the designer command with no editor open says so instead of opening", async () => {
-  const open = commands.get("xmip.openDesigner");
-  assert.ok(open, "the command is registered");
-
-  await open();
+  await command("xmip.openDesigner")();
 
   assert.equal(messages.at(-1), "Xmip: open cluster.xmip first.");
   assert.deepEqual(executed, []);
 });
 
-void test("Open Operations says what to set when no address is, and opens the one that is", async () => {
-  const open = commands.get("xmip.openOperations");
-  assert.ok(open, "the command is registered");
+void test("Open Operations names the setting without an address and opens one", async () => {
+  const open = command("xmip.openOperations");
 
   settings.set("operations.url", "");
   await open();
@@ -178,6 +126,11 @@ void test("Open Operations says what to set when no address is, and opens the on
     "Xmip: set xmip.operations.url to the address Start-XmipOperationWeb serves.",
   );
   assert.deepEqual(executed, []);
+
+  scripted.action = "Open Settings";
+  await open();
+  assert.deepEqual(executed.at(-1), ["workbench.action.openSettings", "xmip.operations.url"]);
+  scripted.action = undefined;
 
   settings.set("operations.url", "https://127.0.0.1:5087");
   await open();

@@ -1,116 +1,121 @@
 // The Route view (ADR-0064): a Xmip Application held as a section of the
-// cluster's cluster.xmip, its routes drawn as the graph xmip-lsp sends, and a
-// filter editor in the shape of the classic filter dialog — rows of
-// property, operator and value, gathered in And and Or groups. It holds no
-// rule: what may route where, which operators and kinds exist, where a node
-// stands, what a filter's text is and whether a row reads all come from the
-// server, and the TOML is only ever written there. A filter's text is one
-// line of Xmip's expression language (ADR-0066); the rows are a view of it,
-// and "As text" shows that line.
+// cluster's cluster.xmip, its routes drawn as the graph xmip-lsp sends, and
+// the chosen Subscription's filter edited as rows (filter.ts). It holds no
+// rule: what may route where, which operators and kinds exist, what each
+// step is called, where a node stands, what a filter's text is and whether
+// a row reads all come from the server, and the TOML is only ever written
+// there. A filter's text is one line of Xmip's expression language
+// (ADR-0066); the rows are a view of it, and "As text" shows that line.
 
-import { button, choice, edit as editFile, host, html, svg, tell, words } from "./dom.js";
-
-interface Condition {
-  shape: "condition";
-  property: string;
-  operator: string;
-  value: string;
-  kind: string;
-}
-interface Group {
-  shape: "group";
-  join: "and" | "or";
-  parts: Part[];
-}
-interface Not {
-  shape: "not";
-  part: Part;
-}
-export type Part = Condition | Group | Not;
+import { button, choice, edit as editFile, host, html, keyed, svg, tell } from "./dom.js";
+import { type Editing, everything, type Part, part } from "./filter.js";
+import { forgetInput, keep, keptInput, keptValue } from "./kept.js";
 
 interface RouteNode {
-  id: string;
-  kind: string;
-  name: string;
-  target: boolean;
+  readonly id: string;
+  readonly kind: string;
+  /** What a person calls its kind, as the server names it. */
+  readonly title: string;
+  readonly name: string;
+  readonly target: boolean;
   /** Whether it takes large Messages, as the server decides it. */
-  large: boolean;
-  filter?: Part;
-  summary?: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+  readonly large: boolean;
+  readonly filter?: Part;
+  readonly summary?: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 interface RouteEdge {
-  from: string;
-  to: string;
-  kind: string;
+  readonly from: string;
+  readonly to: string;
+  readonly kind: string;
 }
 export interface Routes {
-  application: string;
-  nodes: RouteNode[];
-  edges: RouteEdge[];
-  problems: string[];
-  operators: string[];
-  kinds: string[];
+  readonly application: string;
+  readonly nodes: readonly RouteNode[];
+  readonly edges: readonly RouteEdge[];
+  readonly problems: readonly string[];
+  readonly operators: readonly string[];
+  readonly kinds: readonly string[];
   /** What a node's `large` means: the tooltip of the mark drawn on it. */
-  large_meaning: string;
-  width: number;
-  height: number;
+  readonly large_meaning: string;
+  readonly width: number;
+  readonly height: number;
 }
 
+/** What the view keeps while the page is hidden (kept.ts). */
+interface Kept {
+  readonly application: string;
+  readonly selected: string | undefined;
+  readonly working: Part | undefined;
+  readonly dirty: boolean;
+}
+
+const restored = keptValue<Kept>("routes");
 let routes: Routes | undefined;
+/** The Application shown, by its name. */
+let application = restored?.application;
 /** The Subscription being edited, by its node's id. */
-let selected: string | undefined;
+let selected = restored?.selected;
 /** Its filter as the developer is changing it, not yet applied. */
-let working: Part | undefined;
+let working = restored?.working;
 /** Whether `working` differs from what the document says. */
-let dirty = false;
+let dirty = restored?.dirty ?? false;
 let text: HTMLTextAreaElement | undefined;
 let targets: HTMLSelectElement | undefined;
-let canvas: SVGSVGElement | undefined;
+let canvas: SVGElement | undefined;
 let side: HTMLElement | undefined;
+
+/** What is chosen and being changed, kept while the page is hidden. */
+function remember(): void {
+  const kept: Kept | undefined = application === undefined
+    ? undefined
+    : { application, selected, working, dirty };
+  keep("routes", kept);
+}
 
 /** One of the Application's own edits, made to its section. */
 function edit(change: object): void {
-  editFile({ application: { application: routes?.application ?? "", edit: change } });
+  editFile({ application: { application: application ?? "", edit: change } });
 }
 
 function node(id: string | undefined): RouteNode | undefined {
   return routes?.nodes.find((candidate) => candidate.id === id);
 }
 
-function copy(part: Part | undefined): Part | undefined {
-  return part === undefined ? undefined : (JSON.parse(JSON.stringify(part)) as Part);
+/** The filter of the Subscription `id`, as a working copy of its own. */
+function workingCopy(id: string | undefined): Part | undefined {
+  const filter = node(id)?.filter;
+  return filter === undefined ? undefined : structuredClone(filter);
 }
 
 /** Draw `shown` into `container`, keeping the chosen Subscription when it is still there. */
 export function showRoutes(container: HTMLElement, shown: Routes): void {
-  if (routes?.application !== shown.application) {
+  if (application !== shown.application) {
     selected = undefined;
     dirty = false;
   }
+  application = shown.application;
   routes = shown;
   if (node(selected) === undefined) {
     selected = undefined;
   }
   if (!dirty) {
-    working = copy(node(selected)?.filter);
+    working = workingCopy(selected);
   }
+  remember();
 
   const bar = html("div", undefined, "bar");
-  canvas = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  canvas.id = "canvas";
-  canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", "The Application's routes");
+  canvas = svg("svg", { id: "canvas", role: "img", "aria-label": "The Application's routes" });
   side = html("aside");
   side.id = "side";
   const drawing = html("div", undefined, "drawing");
   drawing.append(canvas, side);
   container.replaceChildren(bar, drawing);
 
-  drawBar(bar);
+  drawBar(bar, shown.application);
   tell(shown.problems.join(" · "), shown.problems.length > 0);
   draw();
   asText();
@@ -132,30 +137,30 @@ export function filterStructureAnswered(answer: Part): void {
 
 // -- The toolbar: add what the Application declares -------------------------
 
-function drawBar(bar: HTMLElement): void {
-  const kind = choice(
-    ["Receive Location", "Work Process", "Send Port"],
-    "Receive Location",
-    () => {},
-  );
-  const name = html("input");
-  name.placeholder = "name";
-  const adds: Record<string, string> = {
+function drawBar(bar: HTMLElement, shown: string): void {
+  const adds: Readonly<Record<string, string>> = {
     "Receive Location": "add-receive-location",
     "Work Process": "add-work-process",
     "Send Port": "add-send-port",
   };
+  const kind = choice(Object.keys(adds), "Receive Location", () => {});
+  const named = `routes.${shown}.declare`;
+  const name = keptInput(named);
+  name.placeholder = "name";
   const add = button("Add", () => {
     edit({ [adds[kind.value] ?? ""]: { name: name.value } });
     name.value = "";
+    forgetInput(named);
   });
 
-  const id = html("input");
+  const subscribing = `routes.${shown}.subscription`;
+  const id = keptInput(subscribing);
   id.placeholder = "Subscription id";
   targets = html("select");
   const subscribe = button("Add Subscription", () => {
     edit({ "add-subscription": { id: id.value, target: targets?.value ?? "" } });
     id.value = "";
+    forgetInput(subscribing);
   });
 
   bar.append(html("span", "Declare", "label"), kind, name, add);
@@ -164,18 +169,18 @@ function drawBar(bar: HTMLElement): void {
 
 /** A destination as a list names it, saying whether it takes large Messages. */
 function destination(target: RouteNode): string {
-  return `${words(target.kind)} ${target.name}${target.large ? " · takes large Messages" : ""}`;
+  return `${target.title} ${target.name}${target.large ? " · takes large Messages" : ""}`;
 }
 
 function drawTargets(): void {
   if (targets === undefined || routes === undefined) {
     return;
   }
-  const keep = targets.value;
+  const chosen = targets.value;
   const reachable = routes.nodes.filter((candidate) => candidate.target);
   targets.replaceChildren(...reachable.map((target) => new Option(destination(target), target.id)));
-  if (reachable.some((target) => target.id === keep)) {
-    targets.value = keep;
+  if (reachable.some((target) => target.id === chosen)) {
+    targets.value = chosen;
   }
 }
 
@@ -240,7 +245,7 @@ function box(drawn: RouteNode): SVGElement {
     svg("rect", { x: drawn.x, y: drawn.y, width: drawn.width, height: drawn.height, rx: 6 }),
   );
   const caption = svg("text", { x: drawn.x + 10, y: drawn.y + 17, class: "caption" });
-  caption.textContent = words(drawn.kind);
+  caption.textContent = drawn.title;
   const name = svg("text", { x: drawn.x + 10, y: drawn.y + 36, class: "name" });
   name.textContent = drawn.name;
   group.append(caption, name);
@@ -264,13 +269,11 @@ function box(drawn: RouteNode): SVGElement {
     group.append(mark, meaning);
   }
 
-  const act = (): void => clicked(drawn);
+  const act = (): void => {
+    clicked(drawn);
+  };
   group.addEventListener("click", act);
-  group.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      act();
-    }
-  });
+  keyed(group, act);
   return group;
 }
 
@@ -288,8 +291,9 @@ function clicked(drawn: RouteNode): void {
 
 function select(id: string | undefined): void {
   selected = id;
-  working = copy(node(id)?.filter);
+  working = workingCopy(id);
   dirty = false;
+  remember();
   draw();
   asText();
 }
@@ -315,33 +319,38 @@ function drawSide(): void {
   }
 
   side.append(html("h2", `Subscription ${subscription.name}`));
-  const routed = routes.edges.find((e) => e.from === subscription.id && e.kind === "routes");
+  const routed = routes.edges.find(
+    (edge) => edge.from === subscription.id && edge.kind === "routes",
+  );
   const destinations = routes.nodes.filter((candidate) => candidate.target);
   const to = html("select");
   for (const target of destinations) {
     to.append(new Option(destination(target), target.id, false, target.id === routed?.to));
   }
-  to.addEventListener(
-    "change",
-    () => edit({ connect: { subscription: subscription.name, target: to.value } }),
-  );
+  to.addEventListener("change", () => {
+    edit({ connect: { subscription: subscription.name, target: to.value } });
+  });
   const routing = html("label", "Routes to ");
   routing.append(to);
   side.append(routing, html("h3", "Filter"));
 
+  const editing: Editing = { operators: routes.operators, kinds: routes.kinds, structural, typed };
   side.append(
     part(working ?? everything(), (replaced) => {
       working = replaced ?? everything();
       structural();
-    }),
+    }, editing),
   );
 
   const apply = button("Apply filter", () => {
     dirty = false;
+    remember();
     edit({ "set-filter": { subscription: subscription.name, filter: working ?? everything() } });
   });
   apply.disabled = !dirty;
-  const revert = button("Revert", () => select(selected));
+  const revert = button("Revert", () => {
+    select(selected);
+  });
   revert.disabled = !dirty;
   const actions = html("div", undefined, "actions");
   actions.append(apply, revert);
@@ -358,23 +367,10 @@ function drawSide(): void {
   side.append(text, read);
 }
 
-function everything(): Group {
-  return { shape: "group", join: "and", parts: [] };
-}
-
-function condition(): Condition {
-  return {
-    shape: "condition",
-    property: "",
-    operator: routes?.operators[0] ?? "",
-    value: "",
-    kind: routes?.kinds[0] ?? "",
-  };
-}
-
 /** A change that adds, removes or moves a part: draw the side again. */
 function structural(): void {
   dirty = true;
+  remember();
   drawSide();
   asText();
 }
@@ -382,9 +378,10 @@ function structural(): void {
 /** A change inside a row: the text follows, the rows stay as they are. */
 function typed(): void {
   dirty = true;
-  side?.querySelectorAll<HTMLButtonElement>(".actions button").forEach((each) => {
+  remember();
+  for (const each of side?.querySelectorAll<HTMLButtonElement>(".actions button") ?? []) {
     each.disabled = false;
-  });
+  }
   asText();
 }
 
@@ -392,104 +389,6 @@ function asText(): void {
   if (working !== undefined) {
     host.postMessage({ type: "filterText", structure: working });
   }
-}
-
-/** One part of the filter, and how to replace or remove it in its parent. */
-function part(shown: Part, put: (replaced: Part | undefined) => void): HTMLElement {
-  switch (shown.shape) {
-    case "condition":
-      return row(shown, put);
-    case "not": {
-      const wrapper = html("div", undefined, "not");
-      wrapper.append(
-        html("span", "Not", "label"),
-        button("Unwrap", () => put(shown.part)),
-        part(shown.part, (replaced) => {
-          if (replaced === undefined) {
-            put(undefined);
-          } else {
-            shown.part = replaced;
-            structural();
-          }
-        }),
-      );
-      return wrapper;
-    }
-    case "group":
-      return group(shown, put);
-  }
-}
-
-function row(shown: Condition, put: (replaced: Part | undefined) => void): HTMLElement {
-  const line = html("div", undefined, "row");
-  const property = html("input");
-  property.placeholder = "property";
-  property.value = shown.property;
-  property.addEventListener("input", () => {
-    shown.property = property.value;
-    typed();
-  });
-  const value = html("input");
-  value.placeholder = "value";
-  value.value = shown.value;
-  value.addEventListener("input", () => {
-    shown.value = value.value;
-    typed();
-  });
-  line.append(
-    property,
-    choice(routes?.operators ?? [], shown.operator, (operator) => {
-      shown.operator = operator;
-      typed();
-    }),
-    value,
-    choice(routes?.kinds ?? [], shown.kind, (kind) => {
-      shown.kind = kind;
-      typed();
-    }),
-    button("Not", () => put({ shape: "not", part: shown })),
-    button("×", () => put(undefined)),
-  );
-  return line;
-}
-
-function group(shown: Group, put: (replaced: Part | undefined) => void): HTMLElement {
-  const box = html("fieldset", undefined, "group");
-  const legend = html("legend");
-  legend.append(
-    choice(["and", "or"], shown.join, (join) => {
-      shown.join = join === "or" ? "or" : "and";
-      typed();
-    }),
-    button("Not", () => put({ shape: "not", part: shown })),
-    button("×", () => put(undefined)),
-  );
-  box.append(legend);
-
-  shown.parts.forEach((child, index) => {
-    box.append(
-      part(child, (replaced) => {
-        if (replaced === undefined) {
-          shown.parts.splice(index, 1);
-        } else {
-          shown.parts[index] = replaced;
-        }
-        structural();
-      }),
-    );
-  });
-
-  box.append(
-    button("+ Condition", () => {
-      shown.parts.push(condition());
-      structural();
-    }),
-    button("+ Group", () => {
-      shown.parts.push(everything());
-      structural();
-    }),
-  );
-  return box;
 }
 
 function draw(): void {
