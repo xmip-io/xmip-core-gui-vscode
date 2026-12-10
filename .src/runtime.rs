@@ -151,7 +151,7 @@ impl Runtime {
         let validate: Symbol<'_, ValidateFn> =
             unsafe { library.get(ENTRYPOINT) }.map_err(Unavailable::Gone)?;
 
-        let text = borrowed(configuration);
+        let text = Str::new(configuration);
 
         // SAFETY: `text` borrows `configuration` for the call; `asked` hands
         // over a buffer and its true capacity, as the header requires.
@@ -187,7 +187,7 @@ impl Runtime {
                     cause,
                 )
             })?;
-        let (input, argument) = (borrowed(input), borrowed(argument));
+        let (input, argument) = (Str::new(input), Str::new(argument));
 
         // SAFETY: both texts borrow for the call; `asked` hands over a buffer
         // and its true capacity, as the header requires.
@@ -221,7 +221,7 @@ impl Runtime {
                     )
                 },
             )?;
-        let technology = borrowed(technology);
+        let technology = Str::new(technology);
 
         // SAFETY: the name borrows for the call; `asked` hands over a buffer
         // and its true capacity, as the header requires.
@@ -246,7 +246,7 @@ impl Runtime {
         let words: Symbol<'_, RoleWordsFn> =
             unsafe { library.get(ROLE_WORDS_ENTRYPOINT.as_bytes()) }
                 .map_err(|cause| self.not_exported(ROLE_WORDS_ENTRYPOINT, "", cause))?;
-        let mut room = vec![borrowed(""); 16];
+        let mut room = vec![Str::empty(); 16];
         let mut count = 0usize;
         loop {
             // SAFETY: `room` has room for its length of entries and `count`
@@ -258,7 +258,7 @@ impl Runtime {
             if count <= room.len() {
                 break;
             }
-            room.resize(count, borrowed(""));
+            room.resize(count, Str::empty());
         }
         Ok(room[..count]
             .iter()
@@ -284,13 +284,6 @@ impl Runtime {
             then,
             cause,
         }
-    }
-}
-
-fn borrowed(text: &str) -> Str {
-    Str {
-        ptr: text.as_ptr(),
-        len: text.len(),
     }
 }
 
