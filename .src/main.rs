@@ -19,7 +19,7 @@
 //! with the library it was told, `stop` with the exit code (a warning when
 //! the client left without a shutdown), a refused argument as the failure to
 //! `start`, a broken stdio stream as the failure to `serve`, every panic as
-//! `unhandled`, and what `server.rs` does to the runtime. It hands its audit
+//! `unhandled`, and what `loader.rs` does to the runtime. It hands its audit
 //! the file sink, `xmip-core-audit-file`'s, so the records go to
 //! `XMIP_AUDIT_DIRECTORY`, and the operating system's log of its platform
 //! for when they cannot: the Windows Event Log or the local syslog.
@@ -32,6 +32,7 @@ mod designer;
 mod diagnostic;
 mod edit;
 mod language;
+mod loader;
 mod lookup;
 mod model;
 mod process;
@@ -41,16 +42,20 @@ mod runtime;
 mod server;
 mod settings;
 mod text;
+mod unavailable;
 
 use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 use std::io::{self, BufReader, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use audit_file::FileSink;
+use loader::kept;
 use net::NetError;
 use net::rpc::content_length;
-use server::{Server, kept};
+use server::{NAME, NOT_NAMED, Server};
 use xaudit::program_audit::ProgramAudit;
 use xcore::{ExecutionPhase, Severity};
 
@@ -59,26 +64,26 @@ fn main() -> ExitCode {
     xaudit::operating_system_log::hand(audit_windows_event_log::WindowsEventLog);
     #[cfg(unix)]
     xaudit::operating_system_log::hand(audit_syslog::Syslog);
-    let audit = ProgramAudit::new(server::NAME, FileSink::stated(None));
+    let audit = ProgramAudit::new(NAME, FileSink::stated(None));
     audit.watch_panics();
 
     let path = match runtime_path(std::env::args().skip(1)) {
         Ok(path) => path,
-        Err(reason) => {
-            eprintln!("{}: {reason}", server::NAME);
-            kept(audit.failed("start", &reason));
+        Err(unstarted) => {
+            said(&unstarted);
+            kept(audit.failed("start", &unstarted.to_string()));
             return ExitCode::from(2);
         }
     };
 
     let library = if let Some(path) = &path {
-        eprintln!("{}: runtime library {}", server::NAME, path.display());
+        said(format_args!("runtime library {}", path.display()));
         path.display().to_string()
     } else {
-        eprintln!("{}: {}", server::NAME, server::NOT_NAMED);
-        "none named".to_string()
+        said(NOT_NAMED);
+        "none named".to_owned()
     };
-    let told = BTreeMap::from([("library".to_string(), library)]);
+    let told = BTreeMap::from([("library".to_owned(), library)]);
     kept(audit.record(
         "start",
         ExecutionPhase::Begin,
@@ -96,16 +101,28 @@ fn main() -> ExitCode {
             } else {
                 Severity::Warning
             };
-            let exit = BTreeMap::from([("exit".to_string(), code.to_string())]);
+            let exit = BTreeMap::from([("exit".to_owned(), code.to_string())]);
             kept(audit.record("stop", ExecutionPhase::Finished, severity, None, exit));
             ExitCode::from(code)
         }
         Err(error) => {
-            eprintln!("{}: {error}", server::NAME);
+            said(&error);
             kept(audit.failed("serve", &error.to_string()));
             ExitCode::from(1)
         }
     }
+}
+
+/// One line on stderr, `xmip-lsp: ` before it, written as it is formatted:
+/// stdout is the protocol's, and stderr is what the editor shows in the
+/// server's output channel. Every line the server says is said here.
+fn said(line: impl Display) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "stderr is the last place a line can be said: one it refuses has nowhere else \
+                  to go, and the server goes on serving the editor"
+    )]
+    let _ = writeln!(io::stderr().lock(), "{NAME}: {line}");
 }
 
 /// Read messages from stdin and answer on stdout until the client says
@@ -138,27 +155,49 @@ fn serve(mut server: Server) -> Result<u8, NetError> {
     Ok(u8::from(!server.is_shut_down()))
 }
 
+/// Why the server does not start: the line it says before it stops, and
+/// the failure to `start` it audits.
+#[derive(Debug)]
+enum Unstarted {
+    /// `--runtime` with nothing after it.
+    NoPath,
+    /// `--version`, answered with the server's name and version.
+    Version,
+    /// An argument this server does not take.
+    Unknown(String),
+}
+
+impl Display for Unstarted {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoPath => f.write_str("--runtime needs a path after it"),
+            Self::Version => write!(f, "{NAME} {}", env!("CARGO_PKG_VERSION")),
+            Self::Unknown(argument) => {
+                write!(f, "unknown argument {argument}; only --runtime <path>")
+            }
+        }
+    }
+}
+
+impl Error for Unstarted {}
+
 /// The runtime library the arguments name, or `None` when they name none.
 ///
 /// # Errors
 /// An argument this server does not take, or `--runtime` with nothing after it.
-fn runtime_path(mut arguments: impl Iterator<Item = String>) -> Result<Option<PathBuf>, String> {
+fn runtime_path(mut arguments: impl Iterator<Item = String>) -> Result<Option<PathBuf>, Unstarted> {
     let mut flag = None;
 
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--runtime" => {
-                let value = arguments.next().ok_or("--runtime needs a path after it")?;
+                let value = arguments.next().ok_or(Unstarted::NoPath)?;
                 flag = Some(PathBuf::from(value));
             }
-            "--version" => return Err(format!("{} {}", server::NAME, env!("CARGO_PKG_VERSION"))),
+            "--version" => return Err(Unstarted::Version),
             _ => match argument.strip_prefix("--runtime=") {
                 Some(value) => flag = Some(PathBuf::from(value)),
-                None => {
-                    return Err(format!(
-                        "unknown argument {argument}; only --runtime <path>"
-                    ));
-                }
+                None => return Err(Unstarted::Unknown(argument)),
             },
         }
     }
@@ -171,10 +210,7 @@ mod tests {
     use super::*;
 
     fn arguments(list: &[&str]) -> impl Iterator<Item = String> {
-        list.iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .into_iter()
+        list.iter().map(|argument| (*argument).to_owned())
     }
 
     #[test]

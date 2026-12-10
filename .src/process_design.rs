@@ -10,32 +10,82 @@
 //! from it. This picks the format a design names, BPMN 2.0 where it names
 //! none, and writes the answers as JSON, in memory only.
 
-use process::design::{DEFAULT_FORMAT, DesignFormat, NoResources, chosen};
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use process::design::{DEFAULT_FORMAT, DesignFormat, NoResources, Refusal, chosen};
 use process::generate::{Origin, unit};
 use process_bpmn::Bpmn;
 use process_bpmn::edit::Edit;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The design formats this runtime carries: BPMN 2.0, the default.
-pub const FORMATS: [&dyn DesignFormat; 1] = [&Bpmn];
+pub(crate) const FORMATS: [&dyn DesignFormat; 1] = [&Bpmn];
+
+/// Why a design was not drawn, edited or compiled, in the words the
+/// designer shows.
+#[derive(Debug)]
+pub(crate) enum Unmade {
+    /// The design format's or the generator's own sentence.
+    Said(String),
+    /// What was asked does not read as `what`: a design edit, a compile.
+    Unread {
+        what: &'static str,
+        cause: serde_json::Error,
+    },
+    /// The design does not compile: each refusal, by its element.
+    Refused(Vec<Refusal>),
+    /// The answer could not be written as JSON.
+    Unwritten(serde_json::Error),
+}
+
+impl Display for Unmade {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Said(said) => f.write_str(said),
+            Self::Unread { what, cause } => write!(f, "not a {what}: {cause}"),
+            Self::Refused(refusals) => {
+                for (at, refusal) in refusals.iter().enumerate() {
+                    if at > 0 {
+                        f.write_str("\n")?;
+                    }
+                    Display::fmt(refusal, f)?;
+                }
+                Ok(())
+            }
+            Self::Unwritten(cause) => Display::fmt(cause, f),
+        }
+    }
+}
+
+impl Error for Unmade {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unread { cause, .. } | Self::Unwritten(cause) => Some(cause),
+            Self::Said(_) | Self::Refused(_) => None,
+        }
+    }
+}
 
 /// A BPMN design as the designer draws it ([`process_bpmn::diagram`]).
 ///
 /// # Errors
 /// The design does not read as one.
-pub fn view(design: &str) -> Result<String, String> {
-    let drawn = process_bpmn::diagram::diagram(design)?;
-    serde_json::to_string(&drawn).map_err(|error| error.to_string())
+pub(crate) fn view(design: &str) -> Result<String, Unmade> {
+    let drawn = process_bpmn::diagram::diagram(design).map_err(Unmade::Said)?;
+    serde_json::to_string(&drawn).map_err(Unmade::Unwritten)
 }
 
 /// A BPMN design with an edit made to it ([`process_bpmn::edit`]).
 ///
 /// # Errors
 /// The JSON is not an edit, or the design refuses it.
-pub fn edit(design: &str, edit: &str) -> Result<String, String> {
-    let edit: Edit =
-        serde_json::from_str(edit).map_err(|error| format!("not a design edit: {error}"))?;
-    process_bpmn::edit::apply(design, &edit)
+pub(crate) fn edit(design: &str, edit: &str) -> Result<String, Unmade> {
+    let edit: Edit = serde_json::from_str(edit).map_err(|cause| Unmade::Unread {
+        what: "design edit",
+        cause,
+    })?;
+    process_bpmn::edit::apply(design, &edit).map_err(Unmade::Said)
 }
 
 /// What a compile is asked with: the design's file, its format where it
@@ -55,6 +105,17 @@ const fn first_version() -> (u32, u32, u32) {
     (0, 1, 0)
 }
 
+/// What a compile answers, borrowed from what the generator made: its keys
+/// in the order a JSON object of them sorts in.
+#[derive(Serialize)]
+struct Compiled<'g> {
+    cargo: &'g str,
+    #[serde(rename = "crate")]
+    named: String,
+    library: &'g str,
+    module: &'g str,
+}
+
 /// A design compiled into its Work Process unit: `{cargo, library,
 /// module}`, the crate's two files and its `[[modules]]` entry
 /// ([`process::generate`]).
@@ -65,14 +126,15 @@ const fn first_version() -> (u32, u32, u32) {
 /// the module's name makes a crate cargo refuses, said in its words
 /// ([`process::generate::refusal`], the one check of a name, which the
 /// extension relies on).
-pub fn compile(design: &str, asked: &str) -> Result<String, String> {
-    let asked: Asked =
-        serde_json::from_str(asked).map_err(|error| format!("not a compile: {error}"))?;
-    let format = chosen(&FORMATS, asked.format.as_deref())?;
-    let program = format.compile(design, &NoResources).map_err(|refusals| {
-        let said: Vec<String> = refusals.iter().map(ToString::to_string).collect();
-        said.join("\n")
+pub(crate) fn compile(design: &str, asked: &str) -> Result<String, Unmade> {
+    let asked: Asked = serde_json::from_str(asked).map_err(|cause| Unmade::Unread {
+        what: "compile",
+        cause,
     })?;
+    let format = chosen(&FORMATS, asked.format.as_deref()).map_err(Unmade::Said)?;
+    let program = format
+        .compile(design, &NoResources)
+        .map_err(Unmade::Refused)?;
     let generated = unit(
         &program,
         &Origin {
@@ -81,14 +143,15 @@ pub fn compile(design: &str, asked: &str) -> Result<String, String> {
             module: &asked.module,
             version: asked.version,
         },
-    )?;
-    serde_json::to_string(&serde_json::json!({
-        "cargo": generated.cargo,
-        "library": generated.library,
-        "module": generated.module,
-        "crate": process::generate::crate_name(&asked.module),
-    }))
-    .map_err(|error| error.to_string())
+    )
+    .map_err(Unmade::Said)?;
+    serde_json::to_string(&Compiled {
+        cargo: &generated.cargo,
+        named: process::generate::crate_name(&asked.module),
+        library: &generated.library,
+        module: &generated.module,
+    })
+    .map_err(Unmade::Unwritten)
 }
 
 #[cfg(test)]
@@ -131,7 +194,7 @@ mod tests {
     #[test]
     fn a_format_not_carried_and_a_design_that_does_not_compile_are_refused() {
         let asked = r#"{"design":"a.sw","format":"open-workflow","module":"m"}"#;
-        let refused = compile(DESIGN, asked).expect_err("refused");
+        let refused = compile(DESIGN, asked).expect_err("refused").to_string();
         assert!(
             refused.contains("no Work Process design format 'open-workflow'"),
             "{refused}"
@@ -140,7 +203,9 @@ mod tests {
             "<sequenceFlow id=\"F\" sourceRef=\"S\" targetRef=\"E\"/>",
             "",
         );
-        let refused = compile(&broken, r#"{"design":"a.bpmn","module":"m"}"#).expect_err("no");
+        let refused = compile(&broken, r#"{"design":"a.bpmn","module":"m"}"#)
+            .expect_err("no")
+            .to_string();
         assert!(refused.contains("S: leads nowhere"), "{refused}");
     }
 
@@ -155,7 +220,9 @@ mod tests {
             ("fn", "is a Rust keyword"),
         ] {
             let asked = serde_json::json!({ "design": "orders.bpmn", "module": module });
-            let refused = compile(DESIGN, &asked.to_string()).expect_err("refused");
+            let refused = compile(DESIGN, &asked.to_string())
+                .expect_err("refused")
+                .to_string();
             assert!(refused.contains(said), "{module:?}: {refused}");
         }
         let asked = serde_json::json!({ "design": "a \"b\"\n.bpmn", "module": "Order \"flow\"" });

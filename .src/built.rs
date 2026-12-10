@@ -12,7 +12,7 @@ use std::path::PathBuf;
 const VARIABLE: &str = "XMIP_RUNTIME_LIBRARY";
 
 /// The runtime library to test against, if one is built.
-pub fn runtime_library() -> Option<PathBuf> {
+pub(crate) fn runtime_library() -> Option<PathBuf> {
     let named = std::env::var_os(VARIABLE).map(PathBuf::from);
     let name = format!("{DLL_PREFIX}xmip_core_operate{DLL_SUFFIX}");
     let path = named

@@ -69,9 +69,9 @@ file = { workspace = true, features = ["test-support"] }
 # cluster from (`configure::fixture`; ADR-0028, amendment 2026-11-28).
 configure = { workspace = true, features = ["test-support"] }
 
-# The workspace's lints, whose unsafe_code is deny. The server crosses the C
-# ABI in exactly one file, .src/runtime.rs, where loading the library and
-# calling xmip_validate_v1 are unsafe by nature; it lowers the lint with its
-# reason. Nothing else may.
+# The workspace's lints, unsafe_code at deny among them. The server crosses
+# the C ABI in exactly one file, .src/runtime.rs, where loading the library
+# and calling xmip_validate_v1 are unsafe by nature; it lowers the lint with
+# `#![expect(unsafe_code, reason = "...")]`. Nothing else may.
 [lints]
 workspace = true

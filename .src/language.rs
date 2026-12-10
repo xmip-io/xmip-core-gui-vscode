@@ -14,16 +14,17 @@
 //!   (`action.rs`);
 //! - quick fixes for what the runtime's validation reports (`quickfix.rs`).
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
 
 use crate::designer::{Unanswered, text_edit};
-use crate::model::Model;
+use crate::model::{Model, list};
 use crate::runtime::Runtime;
-use crate::server::{NOT_NAMED, REFUSED, RUNTIME_UNAVAILABLE, Server, is_toml};
+use crate::server::{Server, is_toml, unanswered};
 use crate::text::offset;
 use crate::{action, completion, lookup, quickfix, settings};
-use net::rpc::code::INVALID_PARAMS;
-use net::rpc::{error, response};
+use net::rpc::response;
 
 const COMPLETION: &str = "textDocument/completion";
 const HOVER: &str = "textDocument/hover";
@@ -34,12 +35,12 @@ const PREPARE_RENAME: &str = "textDocument/prepareRename";
 const RENAME: &str = "textDocument/rename";
 const CODE_ACTION: &str = "textDocument/codeAction";
 /// The protocol's request to run one of the server's commands.
-pub const EXECUTE: &str = "workspace/executeCommand";
+pub(crate) const EXECUTE: &str = "workspace/executeCommand";
 const PLACES: &str = "xmip/places";
 const ENTRIES: &str = "xmip/entries";
 
 /// The methods this file answers.
-pub const METHODS: [&str; 11] = [
+pub(crate) const METHODS: [&str; 11] = [
     COMPLETION,
     HOVER,
     DEFINITION,
@@ -55,7 +56,7 @@ pub const METHODS: [&str; 11] = [
 
 /// What the server tells the client it answers of these.
 #[must_use]
-pub fn capabilities() -> Value {
+pub(crate) fn capabilities() -> Value {
     json!({
         "completionProvider": { "triggerCharacters": ["\"", "[", ".", "=", "{", ","] },
         "hoverProvider": true,
@@ -72,7 +73,7 @@ pub fn capabilities() -> Value {
 /// what the editor asks as the cursor moves; `None` for what a developer
 /// asked for, which says why.
 #[must_use]
-pub fn quiet(method: &str) -> Option<Value> {
+pub(crate) fn quiet(method: &str) -> Option<Value> {
     match method {
         COMPLETION | REFERENCES | SYMBOLS | CODE_ACTION | PLACES | ENTRIES => Some(json!([])),
         HOVER | DEFINITION | PREPARE_RENAME => Some(Value::Null),
@@ -82,26 +83,27 @@ pub fn quiet(method: &str) -> Option<Value> {
 
 /// The document `method` is over: its uri, from the arguments of a command.
 #[must_use]
-pub fn uri(method: &str, params: &Value) -> String {
+pub(crate) fn uri<'p>(method: &str, params: &'p Value) -> &'p str {
     let at = if method == EXECUTE {
         &params["arguments"][0]["uri"]
     } else {
         &params["textDocument"]["uri"]
     };
-    at.as_str().unwrap_or_default().to_string()
+    at.as_str().unwrap_or_default()
 }
 
 /// A command's text with its change made, for the server to send.
-pub struct Changed {
-    pub edit: Value,
-    pub label: String,
+#[derive(Debug)]
+pub(crate) struct Changed {
+    pub(crate) edit: Value,
+    pub(crate) label: String,
 }
 
 /// Answer `method` over `model`, the document at `uri`.
 ///
 /// # Errors
 /// [`Unanswered`], saying why.
-pub fn answer(
+pub(crate) fn answer(
     runtime: &Runtime,
     model: &Model,
     method: &str,
@@ -113,19 +115,22 @@ pub fn answer(
         .unwrap_or_default();
     let answered = match method {
         COMPLETION => {
-            let mut items = settings::answer(
+            let offered = settings::answer(
                 runtime,
                 COMPLETION,
                 params,
                 Some(&model.text),
                 model.units(),
-            )
-            .ok()
-            .and_then(|items| items.as_array().cloned())
-            .unwrap_or_default();
+            );
+            // A Location's settings the runtime cannot offer leave the
+            // file's own suggestions.
+            let mut items = match offered {
+                Ok(Value::Array(items)) => items,
+                _ => Vec::new(),
+            };
             let roles = || runtime.role_words().unwrap_or_default();
             items.extend(completion::completion(model, at, &roles));
-            json!(items)
+            Value::Array(items)
         }
         HOVER => match settings::answer(runtime, HOVER, params, Some(&model.text), model.units()) {
             Ok(said) if !said.is_null() => said,
@@ -143,16 +148,13 @@ pub fn answer(
             lookup::rename(runtime, model, uri, at, name)?
         }
         CODE_ACTION => {
-            let diagnostics = params["context"]["diagnostics"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            let mut actions = quickfix::fixes(runtime, model, uri, &diagnostics);
+            let diagnostics = list(&params["context"]["diagnostics"]);
+            let mut actions = quickfix::fixes(runtime, model, uri, diagnostics);
             actions.extend(action::at(model, uri, at));
-            json!(actions)
+            Value::Array(actions)
         }
-        PLACES => json!(action::places(model, uri)),
-        ENTRIES => json!(action::entries(model, uri)),
+        PLACES => Value::Array(action::places(model, uri)),
+        ENTRIES => Value::Array(action::entries(model, uri)),
         EXECUTE => {
             let command = params["command"].as_str().unwrap_or_default();
             let edited = action::run(runtime, &model.text, command, &params["arguments"][0])?;
@@ -172,7 +174,7 @@ pub fn answer(
 /// Whether `method` reads the document around the cursor even while the
 /// line being typed does not read: a suggestion.
 #[must_use]
-pub fn typed(method: &str) -> bool {
+pub(crate) fn typed(method: &str) -> bool {
     method == COMPLETION
 }
 
@@ -191,28 +193,25 @@ impl Server {
         out: &mut Vec<Value>,
     ) {
         let uri = uri(method, params);
-        let text = self.documents.get(&uri).cloned().filter(|_| is_toml(&uri));
-        let answered = match (text, self.runtime()) {
+        let text = self.documents.get(uri).filter(|_| is_toml(uri));
+        let answered = match (text, self.loader.runtime()) {
             (None, _) => Err(Unanswered::Params(format!(
                 "{uri} is not an open TOML document"
             ))),
             (Some(_), Err(reason)) => Err(Unanswered::Unavailable(reason)),
-            (Some(text), Ok(_)) => self.read(&uri, &text, method, params).and_then(|()| {
-                match (self.runtime.as_ref(), self.models.get(&uri)) {
-                    (Some(runtime), Some(model)) => answer(runtime, model, method, params, &uri),
-                    _ => Err(Unanswered::Unavailable(NOT_NAMED.into())),
-                }
-            }),
+            (Some(text), Ok(runtime)) => read(&mut self.models, runtime, uri, text, method, params)
+                .and_then(|model| answer(runtime, model, method, params, uri)),
         };
         match (answered, quiet(method)) {
             (Ok((result, changed)), _) => {
                 if let Some(changed) = changed {
                     self.asked += 1;
-                    out.push(
-                        json!({ "jsonrpc": "2.0", "id": format!("xmip-lsp-{}", self.asked),
-                        "method": "workspace/applyEdit",
-                        "params": { "label": changed.label, "edit": changed.edit } }),
-                    );
+                    let mut apply = json!({ "jsonrpc": "2.0",
+                        "id": format!("xmip-lsp-{}", self.asked),
+                        "method": "workspace/applyEdit", "params": { "label": changed.label } });
+                    // The edit, the document's new text among it, moved in.
+                    apply["params"]["edit"] = changed.edit;
+                    out.push(apply);
                 }
                 out.push(response(id, &result));
             }
@@ -222,45 +221,43 @@ impl Server {
                     "params": { "type": 1, "message": format!("Xmip: {said}") } }));
                 out.push(response(id, &Value::Null));
             }
-            (Err(Unanswered::Params(reason)), None) => out.push(error(id, INVALID_PARAMS, &reason)),
-            (Err(Unanswered::Refused(reason)), None) => out.push(error(id, REFUSED, &reason)),
-            (Err(Unanswered::Unavailable(reason)), None) => {
-                out.push(error(id, RUNTIME_UNAVAILABLE, &reason));
-            }
+            (Err(why), None) => out.push(unanswered(id, &why)),
         }
     }
+}
 
-    /// The runtime's reading of the document at `uri`, kept until its text
-    /// changes; a suggestion reads around the line being typed.
-    fn read(
-        &mut self,
-        uri: &str,
-        text: &str,
-        method: &str,
-        params: &Value,
-    ) -> Result<(), Unanswered> {
-        let runtime = self
-            .runtime
-            .as_ref()
-            .ok_or(Unanswered::Unavailable(NOT_NAMED.into()))?;
-        let current = self.models.get(uri).is_some_and(|model| model.text == text);
-        if !current {
-            let model = if typed(method) {
-                let at = crate::text::offset(text, &params["position"]).unwrap_or_default();
-                Model::read_around(runtime, text, at)?
-            } else {
-                Model::read(runtime, text)?
-            };
-            self.models.insert(uri.to_string(), model);
+/// The runtime's reading of the document at `uri`, kept in `models` until
+/// its text changes; a suggestion reads around the line being typed.
+fn read<'m>(
+    models: &'m mut HashMap<String, Model>,
+    runtime: &Runtime,
+    uri: &str,
+    text: &str,
+    method: &str,
+    params: &Value,
+) -> Result<&'m Model, Unanswered> {
+    let reading = || {
+        if typed(method) {
+            let at = offset(text, &params["position"]).unwrap_or_default();
+            Model::read_around(runtime, text, at)
+        } else {
+            Model::read(runtime, text)
         }
-        Ok(())
+    };
+    match models.get_mut(uri) {
+        Some(kept) if kept.text == text => {}
+        Some(stale) => *stale = reading()?,
+        // The uri is copied only for a document not read before.
+        None => {
+            models.insert(uri.to_owned(), reading()?);
+        }
     }
+    Ok(&models[uri])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::list;
     use crate::text::position;
 
     const URI: &str = "file:///c:/cluster/cluster.xmip";
@@ -269,6 +266,11 @@ mod tests {
     /// a Xmip Application added after its text as its section and bound,
     /// its Receive Location taken by the cluster's first node; the runtime,
     /// and that node's name.
+    #[expect(
+        clippy::unwrap_in_result,
+        reason = "none only where no runtime is built to test against; a built runtime that \
+                  does not load, or a test cluster without a node, fails the test"
+    )]
     fn cluster() -> Option<(Runtime, String, String)> {
         let path = crate::built::runtime_library()?;
         let runtime = Runtime::load(&path).expect("the built runtime loads");
@@ -337,7 +339,7 @@ mod tests {
         name: &str,
         arguments: &Value,
     ) -> Result<String, Unanswered> {
-        let model = Model::read(runtime, text).expect("reads");
+        let model = Model::read(runtime, text)?;
         let params = json!({ "command": name, "arguments": [arguments] });
         let (_, changed) = answer(runtime, &model, EXECUTE, &params, URI)?;
         Ok(applied(text, &changed.expect("a change").edit))

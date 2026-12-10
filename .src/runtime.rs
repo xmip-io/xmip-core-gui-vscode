@@ -7,14 +7,22 @@
 //! through `Xmip.Operate` (ADR-0014, amendment 2026-09-10). The server does not
 //! link the runtime's crates and the extension does not run the `xmip`
 //! command; the boundary is the header, and this file is the only one that
-//! crosses it, so it is the only one that lifts the crate's
-//! `deny(unsafe_code)`.
+//! crosses it, so it is the only one that lowers the workspace's
+//! `unsafe_code` lint.
 //!
 //! The shape mirrors `Operator.cs` in the .NET binding: the library is copied
 //! to a temporary file before it is loaded, one call is made at a time, and
 //! an answer that does not fit the room given is asked for again at its
 //! true length, so nothing is truncated silently.
+#![expect(
+    unsafe_code,
+    reason = "the one file crossing the C ABI: loading the runtime's library runs its \
+              initialisers, and each export is trusted to have the type xmip_operate.h \
+              gives it; nothing in Rust can check either"
+)]
 
+use std::borrow::Cow;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -27,6 +35,8 @@ use abi::operate::rule::{ROLE_WORDS_ENTRYPOINT, RoleWordsFn};
 use abi::operate::{ValidateFn, XMIP_VALIDATE_ENTRYPOINT};
 use libloading::{Library, Symbol};
 
+use crate::unavailable::Unavailable;
+
 /// The export the header names for validation, section 6, as the binding
 /// declares it: `xmip-core-abi`'s name and shape, never this crate's own
 /// (open problem 25).
@@ -35,17 +45,17 @@ const ENTRYPOINT: &[u8] = XMIP_VALIDATE_ENTRYPOINT.as_bytes();
 /// What one validation answered: the status the header defines and the
 /// report text, one problem per line, empty when the configuration is good.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Validation {
+pub(crate) struct Validation {
     /// `XMIP_OK`, `XMIP_E_INVALID` or `XMIP_E_MALFORMED`.
-    pub status: i32,
+    pub(crate) status: i32,
     /// The runtime's own words for what is wrong, or nothing.
-    pub report: String,
+    pub(crate) report: String,
 }
 
 impl Validation {
     /// Whether the runtime would start from this configuration.
     #[must_use]
-    pub fn is_valid(&self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         self.status == status::OK
     }
 }
@@ -53,14 +63,15 @@ impl Validation {
 /// What a designer export answered: `XMIP_OK` and its answer, or
 /// `XMIP_E_INVALID` and the refusal, one sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Answer {
-    pub status: i32,
-    pub text: String,
+pub(crate) struct Answer {
+    pub(crate) status: i32,
+    pub(crate) text: String,
 }
 
 /// A loaded runtime library. Dropping it unloads the library and removes the
 /// temporary copy it was loaded from.
-pub struct Runtime {
+#[derive(Debug)]
+pub(crate) struct Runtime {
     library: Option<Library>,
     copy: PathBuf,
     source: PathBuf,
@@ -76,13 +87,9 @@ impl Runtime {
     /// # Errors
     /// No file at `path`; the copy could not be written; the library could
     /// not be loaded; or it does not export [`ENTRYPOINT`].
-    // Loading a library runs its initialisers and trusts its exports' types;
-    // nothing in Rust can check either. This is the site the crate's lint
-    // exists to point at.
-    #[allow(unsafe_code)]
-    pub fn load(path: &Path) -> Result<Self, String> {
+    pub(crate) fn load(path: &Path) -> Result<Self, Unavailable> {
         if !path.is_file() {
-            return Err(format!("no runtime library at {}", path.display()));
+            return Err(Unavailable::NoLibrary(path.to_path_buf()));
         }
 
         // Load a copy, never the build output itself. A loaded library is
@@ -91,21 +98,27 @@ impl Runtime {
         // make the next `cargo build` fail on a locked file.
         sweep_copies();
         let copy = temporary_copy_path(path);
-        std::fs::copy(path, &copy)
-            .map_err(|error| format!("could not copy {} for loading: {error}", path.display()))?;
+        std::fs::copy(path, &copy).map_err(|cause| Unavailable::NotCopied {
+            library: path.to_path_buf(),
+            cause,
+        })?;
 
         // SAFETY: the file is a copy of the runtime the developer named, and
         // the estate's runtime has no load-time behavior beyond the loader's.
-        let library = unsafe { Library::new(&copy) }
-            .map_err(|error| format!("{} could not be loaded: {error}", path.display()))?;
+        let library = unsafe { Library::new(&copy) }.map_err(|cause| Unavailable::NotLoaded {
+            library: path.to_path_buf(),
+            cause,
+        })?;
 
         // SAFETY: only the export's presence is checked here; the type is the
         // header's, and the first call is where it is trusted.
-        if unsafe { library.get::<ValidateFn>(ENTRYPOINT) }.is_err() {
-            return Err(format!(
-                "{} does not export {XMIP_VALIDATE_ENTRYPOINT}",
-                path.display()
-            ));
+        if let Err(cause) = unsafe { library.get::<ValidateFn>(ENTRYPOINT) } {
+            return Err(Unavailable::NotExported {
+                library: path.to_path_buf(),
+                entrypoint: XMIP_VALIDATE_ENTRYPOINT,
+                then: "",
+                cause,
+            });
         }
 
         Ok(Self {
@@ -118,7 +131,7 @@ impl Runtime {
 
     /// The path this runtime was loaded from, for a surface to show.
     #[must_use]
-    pub fn source(&self) -> &Path {
+    pub(crate) fn source(&self) -> &Path {
         &self.source
     }
 
@@ -130,19 +143,15 @@ impl Runtime {
     /// cause.
     // The call itself: a borrowed string in, a buffer and its capacity out,
     // exactly the contract xmip_operate.h states.
-    #[allow(unsafe_code)]
-    pub fn validate(&self, configuration: &str) -> Result<Validation, String> {
+    pub(crate) fn validate(&self, configuration: &str) -> Result<Validation, Unavailable> {
         let _held = self.gate.locked();
-        let library = self
-            .library
-            .as_ref()
-            .ok_or("the runtime library is unloaded")?;
+        let library = self.library.as_ref().ok_or(Unavailable::Unloaded)?;
 
         // SAFETY: the export was found at load and the header fixes its type.
-        let validate: Symbol<ValidateFn> = unsafe { library.get(ENTRYPOINT) }
-            .map_err(|error| format!("{XMIP_VALIDATE_ENTRYPOINT} is gone: {error}"))?;
+        let validate: Symbol<'_, ValidateFn> =
+            unsafe { library.get(ENTRYPOINT) }.map_err(Unavailable::Gone)?;
 
-        let text = borrowed(configuration);
+        let text = Str::new(configuration);
 
         // SAFETY: `text` borrows `configuration` for the call; `asked` hands
         // over a buffer and its true capacity, as the header requires.
@@ -160,23 +169,25 @@ impl Runtime {
     /// runtime built before the designer existed.
     // The call itself, as for validate: two borrowed strings in, a buffer
     // and its capacity out, the contract xmip_operate.h section 10 states.
-    #[allow(unsafe_code)]
-    pub fn design(&self, entrypoint: &str, input: &str, argument: &str) -> Result<Answer, String> {
+    pub(crate) fn design(
+        &self,
+        entrypoint: &'static str,
+        input: &str,
+        argument: &str,
+    ) -> Result<Answer, Unavailable> {
         let _held = self.gate.locked();
-        let library = self
-            .library
-            .as_ref()
-            .ok_or("the runtime library is unloaded")?;
+        let library = self.library.as_ref().ok_or(Unavailable::Unloaded)?;
 
         // SAFETY: the header fixes the type of every section 10 export.
-        let design: Symbol<DesignFn> =
-            unsafe { library.get(entrypoint.as_bytes()) }.map_err(|_| {
-                format!(
-                    "{} does not export {entrypoint}: build the runtime again for the designer",
-                    self.source.display()
+        let design: Symbol<'_, DesignFn> =
+            unsafe { library.get(entrypoint.as_bytes()) }.map_err(|cause| {
+                self.not_exported(
+                    entrypoint,
+                    ": build the runtime again for the designer",
+                    cause,
                 )
             })?;
-        let (input, argument) = (borrowed(input), borrowed(argument));
+        let (input, argument) = (Str::new(input), Str::new(argument));
 
         // SAFETY: both texts borrow for the call; `asked` hands over a buffer
         // and its true capacity, as the header requires.
@@ -195,23 +206,22 @@ impl Runtime {
     /// runtime built before the technologies declared their settings.
     // The call itself: a borrowed name in, a buffer and its capacity out,
     // the contract xmip_operate.h section 12 states.
-    #[allow(unsafe_code)]
-    pub fn catalogue(&self, technology: &str) -> Result<Answer, String> {
+    pub(crate) fn catalogue(&self, technology: &str) -> Result<Answer, Unavailable> {
         let _held = self.gate.locked();
-        let library = self
-            .library
-            .as_ref()
-            .ok_or("the runtime library is unloaded")?;
+        let library = self.library.as_ref().ok_or(Unavailable::Unloaded)?;
 
         // SAFETY: the header fixes the export's type.
-        let catalogue: Symbol<CatalogueFn> =
-            unsafe { library.get(TECHNOLOGY_CATALOGUE_ENTRYPOINT.as_bytes()) }.map_err(|_| {
-                format!(
-                    "{} does not export {TECHNOLOGY_CATALOGUE_ENTRYPOINT}: build the runtime again",
-                    self.source.display()
-                )
-            })?;
-        let technology = borrowed(technology);
+        let catalogue: Symbol<'_, CatalogueFn> =
+            unsafe { library.get(TECHNOLOGY_CATALOGUE_ENTRYPOINT.as_bytes()) }.map_err(
+                |cause| {
+                    self.not_exported(
+                        TECHNOLOGY_CATALOGUE_ENTRYPOINT,
+                        ": build the runtime again",
+                        cause,
+                    )
+                },
+            )?;
+        let technology = Str::new(technology);
 
         // SAFETY: the name borrows for the call; `asked` hands over a buffer
         // and its true capacity, as the header requires.
@@ -228,35 +238,27 @@ impl Runtime {
     /// When the library is unloaded or does not export the words.
     // The call itself: room for the words in, static borrowed words out, in
     // the fill shape xmip_operate.h section 5 states.
-    #[allow(unsafe_code)]
-    pub fn role_words(&self) -> Result<Vec<String>, String> {
+    pub(crate) fn role_words(&self) -> Result<Vec<String>, Unavailable> {
         let _held = self.gate.locked();
-        let library = self
-            .library
-            .as_ref()
-            .ok_or("the runtime library is unloaded")?;
+        let library = self.library.as_ref().ok_or(Unavailable::Unloaded)?;
 
         // SAFETY: the header fixes the export's type.
-        let words: Symbol<RoleWordsFn> = unsafe { library.get(ROLE_WORDS_ENTRYPOINT.as_bytes()) }
-            .map_err(|_| {
-            format!(
-                "{} does not export {ROLE_WORDS_ENTRYPOINT}",
-                self.source.display()
-            )
-        })?;
-        let mut room = vec![borrowed(""); 16];
+        let words: Symbol<'_, RoleWordsFn> =
+            unsafe { library.get(ROLE_WORDS_ENTRYPOINT.as_bytes()) }
+                .map_err(|cause| self.not_exported(ROLE_WORDS_ENTRYPOINT, "", cause))?;
+        let mut room = vec![Str::empty(); 16];
         let mut count = 0usize;
         loop {
             // SAFETY: `room` has room for its length of entries and `count`
             // is writable, as the fill shape requires.
             let status = unsafe { words(room.as_mut_ptr(), room.len(), &raw mut count) };
             if status != status::OK {
-                return Err(format!("{ROLE_WORDS_ENTRYPOINT} answered {status}"));
+                return Err(Unavailable::Answered(status));
             }
             if count <= room.len() {
                 break;
             }
-            room.resize(count, borrowed(""));
+            room.resize(count, Str::empty());
         }
         Ok(room[..count]
             .iter()
@@ -268,12 +270,20 @@ impl Runtime {
             })
             .collect())
     }
-}
 
-fn borrowed(text: &str) -> Str {
-    Str {
-        ptr: text.as_ptr(),
-        len: text.len(),
+    /// The library lacks `entrypoint`; `then` says what to do about it.
+    fn not_exported(
+        &self,
+        entrypoint: &'static str,
+        then: &'static str,
+        cause: libloading::Error,
+    ) -> Unavailable {
+        Unavailable::NotExported {
+            library: self.source.clone(),
+            entrypoint,
+            then,
+            cause,
+        }
     }
 }
 
@@ -304,6 +314,11 @@ impl Drop for Runtime {
         // 2026-09-30), so on Windows its copy stays locked while this process
         // lives and is removed by a later load's sweep; elsewhere it goes now.
         drop(self.library.take());
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a copy whose removal is refused, as Windows refuses one still locked, is \
+                      removed by a later load's sweep; a drop has no one to tell"
+        )]
         let _ = std::fs::remove_file(&self.copy);
     }
 }
@@ -311,30 +326,47 @@ impl Drop for Runtime {
 /// The prefix every copy this server loads from carries.
 const COPY_PREFIX: &str = "xmip-lsp-";
 
+/// The folder every copy is made in and swept from: the system's temporary
+/// folder.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the language server's copies of the runtime it loads are one of the places \
+              rust-style.md 5f allows the system's temporary folder: a copy outlives the \
+              process that made it while it is locked, so no folder of its own may hold it"
+)]
+fn copies() -> PathBuf {
+    std::env::temp_dir()
+}
+
 /// Remove every copy another process's load left that is no longer in use;
 /// one a process still holds stays, its removal refused, and is tried again
 /// next time. This process's own are its own to remove.
 fn sweep_copies() {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+    let Ok(entries) = std::fs::read_dir(copies()) else {
         return;
     };
     let own = format!("{COPY_PREFIX}{}-", std::process::id());
     for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
         if name.starts_with(COPY_PREFIX) && !name.starts_with(&own) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a copy another process still holds is refused, and tried again at the \
+                          next load"
+            )]
             let _ = std::fs::remove_file(entry.path());
         }
     }
 }
 
 fn temporary_copy_path(path: &Path) -> PathBuf {
-    let name = path.file_name().map_or_else(
-        || "runtime".to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
+    let name = path
+        .file_name()
+        .map_or(Cow::Borrowed("runtime"), OsStr::to_string_lossy);
     let sequence = COPIES.fetch_add(1, Ordering::Relaxed);
 
-    std::env::temp_dir().join(format!(
+    copies().join(format!(
         "{COPY_PREFIX}{}-{sequence}-{name}",
         std::process::id()
     ))
@@ -361,7 +393,7 @@ mod tests {
     #[test]
     fn a_missing_library_is_refused_with_its_path() {
         let path = Path::new("Z:/no/such/xmip_core_operate.dll");
-        let reason = Runtime::load(path).err().expect("refused");
+        let reason = Runtime::load(path).expect_err("refused").to_string();
 
         assert!(reason.starts_with("no runtime library at"), "{reason}");
         assert!(reason.contains("xmip_core_operate.dll"));
@@ -373,7 +405,7 @@ mod tests {
         let path = folder.join("not-a-library.dll");
         std::fs::write(&path, b"not a library").expect("writes");
 
-        let reason = Runtime::load(&path).err().expect("refused");
+        let reason = Runtime::load(&path).expect_err("refused").to_string();
 
         assert!(reason.contains("could not be loaded"), "{reason}");
     }
@@ -417,7 +449,7 @@ mod tests {
         let Some(path) = built_runtime() else {
             return;
         };
-        let left = std::env::temp_dir().join(format!("{COPY_PREFIX}left-behind.dll"));
+        let left = copies().join(format!("{COPY_PREFIX}left-behind.dll"));
         std::fs::write(&left, b"an earlier load's copy").expect("written");
         let runtime = Runtime::load(&path).expect("loads");
         assert!(!left.is_file(), "swept as the next copy was made");

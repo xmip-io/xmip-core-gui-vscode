@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 /// The protocol's position of byte `offset` in `text`.
 #[must_use]
-pub fn position(text: &str, offset: usize) -> Value {
-    let offset = floor(text, offset.min(text.len()));
+pub(crate) fn position(text: &str, offset: usize) -> Value {
+    let offset = text.floor_char_boundary(offset);
     let before = &text[..offset];
     let line = before.matches('\n').count();
     let start = before.rfind('\n').map_or(0, |at| at + 1);
@@ -20,13 +20,13 @@ pub fn position(text: &str, offset: usize) -> Value {
 
 /// The protocol's range of the bytes `[start, end]` in `text`.
 #[must_use]
-pub fn range(text: &str, bytes: [usize; 2]) -> Value {
+pub(crate) fn range(text: &str, bytes: [usize; 2]) -> Value {
     json!({ "start": position(text, bytes[0]), "end": position(text, bytes[1]) })
 }
 
 /// The byte a protocol position names in `text`, clamped to its line.
 #[must_use]
-pub fn offset(text: &str, at: &Value) -> Option<usize> {
+pub(crate) fn offset(text: &str, at: &Value) -> Option<usize> {
     let line = usize::try_from(at["line"].as_u64()?).ok()?;
     let character = usize::try_from(at["character"].as_u64()?).ok()?;
     let start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
@@ -47,15 +47,15 @@ pub fn offset(text: &str, at: &Value) -> Option<usize> {
 
 /// The text of the line holding `offset`, up to `offset`.
 #[must_use]
-pub fn line_before(text: &str, offset: usize) -> &str {
-    let offset = floor(text, offset.min(text.len()));
+pub(crate) fn line_before(text: &str, offset: usize) -> &str {
+    let offset = text.floor_char_boundary(offset);
     let start = text[..offset].rfind('\n').map_or(0, |at| at + 1);
     &text[start..offset]
 }
 
 /// The bytes of a written value without its quotes, where it has them.
 #[must_use]
-pub fn unquoted(text: &str, bytes: [usize; 2]) -> [usize; 2] {
+pub(crate) fn unquoted(text: &str, bytes: [usize; 2]) -> [usize; 2] {
     let written = text.get(bytes[0]..bytes[1]).unwrap_or_default();
     let quoted = written.len() >= 2
         && (written.starts_with('"') && written.ends_with('"')
@@ -69,15 +69,8 @@ pub fn unquoted(text: &str, bytes: [usize; 2]) -> [usize; 2] {
 
 /// Whether `offset` is within `bytes`, its end included.
 #[must_use]
-pub fn holds(bytes: [usize; 2], offset: usize) -> bool {
+pub(crate) fn holds(bytes: [usize; 2], offset: usize) -> bool {
     bytes[0] <= offset && offset <= bytes[1]
-}
-
-fn floor(text: &str, mut offset: usize) -> usize {
-    while !text.is_char_boundary(offset) {
-        offset -= 1;
-    }
-    offset
 }
 
 #[cfg(test)]

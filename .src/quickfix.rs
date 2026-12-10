@@ -16,17 +16,23 @@ use serde_json::{Value, json};
 
 use crate::designer::text_edit;
 use crate::edit;
-use crate::model::{Model, list, strings};
+use crate::model::{Joined, Model, list, strings};
 use crate::runtime::Runtime;
 
 /// The fixes for `diagnostics`, each with the edit that makes it.
 #[must_use]
-pub fn fixes(runtime: &Runtime, model: &Model, uri: &str, diagnostics: &[Value]) -> Vec<Value> {
+pub(crate) fn fixes(
+    runtime: &Runtime,
+    model: &Model,
+    uri: &str,
+    diagnostics: &[Value],
+) -> Vec<Value> {
     let mut found = Vec::new();
     for diagnostic in diagnostics {
         let message = diagnostic["message"].as_str().unwrap_or_default();
         let said = quoted(message);
         for (title, change, preferred) in proposed(model, &said) {
+            // A fix the runtime would not make is not offered.
             if let Ok(edited) = edit::made(runtime, &model.text, &change) {
                 found.push(json!({
                     "title": title,
@@ -42,24 +48,25 @@ pub fn fixes(runtime: &Runtime, model: &Model, uri: &str, diagnostics: &[Value])
 }
 
 /// What a problem quotes: the words between backticks or quotes.
-fn quoted(message: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    for mark in ['`', '\'', '"'] {
-        let parts: Vec<&str> = message.split(mark).collect();
-        words.extend(
-            parts
-                .iter()
-                .skip(1)
-                .step_by(2)
-                .map(|word| (*word).to_string()),
-        );
-    }
-    words
+fn quoted(message: &str) -> Vec<&str> {
+    ['`', '\'', '"']
+        .into_iter()
+        .flat_map(|mark| message.split(mark).skip(1).step_by(2))
+        .collect()
+}
+
+/// A key a table takes: its name, its kind, whether it is required, and
+/// the words it reads.
+struct Known<'m> {
+    name: &'m str,
+    kind: &'m str,
+    required: bool,
+    choices: Vec<&'m str>,
 }
 
 /// Each fix the quoted words make determinable: its title, its edit, and
 /// whether it is the one to prefer.
-fn proposed(model: &Model, said: &[String]) -> Vec<(String, Value, bool)> {
+fn proposed(model: &Model, said: &[&str]) -> Vec<(String, Value, bool)> {
     let mut found = Vec::new();
     for table in model.written() {
         let section = strings(&table["section"]);
@@ -68,43 +75,37 @@ fn proposed(model: &Model, said: &[String]) -> Vec<(String, Value, bool)> {
         if known.is_empty() {
             continue;
         }
-        let written: Vec<Vec<String>> = list(&table["keys"])
+        let written: Vec<Vec<&str>> = list(&table["keys"])
             .iter()
             .filter(|key| key["index"].is_null())
             .map(|key| strings(&key["key"]))
             .collect();
         for key in written.iter().filter(|key| key.len() == 1) {
-            let name = &key[0];
-            let unknown = said.contains(name) && !known.iter().any(|(k, _, _, _)| k == name);
-            if unknown
-                && let Some(nearest) = nearest(name, known.iter().map(|(k, _, _, _)| k.as_str()))
-            {
-                let title = format!("Change {name} to {nearest} in [{}]", section.join("."));
-                found.push((title, edit::rename_key(&section, key, &nearest), true));
+            let name = key[0];
+            let unknown = said.contains(&name) && !known.iter().any(|known| known.name == name);
+            if unknown && let Some(nearest) = nearest(name, known.iter().map(|known| known.name)) {
+                let title = format!("Change {name} to {nearest} in [{}]", Joined(&section, "."));
+                found.push((title, edit::rename_key(&section, key, nearest), true));
             }
         }
-        for (name, kind, required, choices) in &known {
-            let missing = !written.iter().any(|key| key.first() == Some(name));
-            if *required && missing && said.contains(name) {
-                let title = format!("Add {name} to [{}]", section.join("."));
-                let value = edit::placeholder(kind, choices);
-                found.push((
-                    title,
-                    edit::set(&section, std::slice::from_ref(name), &value),
-                    false,
-                ));
+        for known in &known {
+            let missing = !written.iter().any(|key| key.first() == Some(&known.name));
+            if known.required && missing && said.contains(&known.name) {
+                let title = format!("Add {} to [{}]", known.name, Joined(&section, "."));
+                let value = edit::placeholder(known.kind, &known.choices);
+                found.push((title, edit::set(&section, &[known.name], &value), false));
             }
         }
     }
     for reference in model.references() {
         let name = reference["name"].as_str().unwrap_or_default();
-        if name.is_empty() || !reference["target"].is_null() || !said.iter().any(|w| w == name) {
+        if name.is_empty() || !reference["target"].is_null() || !said.contains(&name) {
             continue;
         }
+        let what = reference["names"].as_str().unwrap_or_default();
         let mut choices = strings(&reference["choices"]);
         choices.sort_by_key(|choice| distance(name, choice));
         for (place, choice) in choices.iter().take(5).enumerate() {
-            let what = reference["names"].as_str().unwrap_or_default();
             let title = format!("Change {name} to the {what} {choice}");
             let change = edit::refer(
                 &reference["holder"],
@@ -118,16 +119,17 @@ fn proposed(model: &Model, said: &[String]) -> Vec<(String, Value, bool)> {
     found
 }
 
-/// The keys a table written as `header` takes: name, kind, whether it is
-/// required, and the words it reads — its readers' keys, or the runtime's
-/// `[tuning]` declaration.
-fn known(model: &Model, header: &[String]) -> Vec<(String, String, bool, Vec<String>)> {
-    if header.last().map(String::as_str) == Some("tuning") {
+/// The keys a table written as `header` takes — its readers' keys, or the
+/// runtime's `[tuning]` declaration.
+fn known<'m>(model: &'m Model, header: &[&str]) -> Vec<Known<'m>> {
+    if header.last() == Some(&"tuning") {
         return list(&model.tuning()["settings"])
             .iter()
-            .map(|setting| {
-                let name = setting["name"].as_str().unwrap_or_default().to_string();
-                (name, String::new(), false, Vec::new())
+            .map(|setting| Known {
+                name: setting["name"].as_str().unwrap_or_default(),
+                kind: "",
+                required: false,
+                choices: Vec::new(),
             })
             .collect();
     }
@@ -138,26 +140,22 @@ fn known(model: &Model, header: &[String]) -> Vec<(String, String, bool, Vec<Str
     model
         .keys_of(header)
         .into_iter()
-        .map(|key| {
-            let name = key["key"].as_str().unwrap_or_default().to_string();
-            let kind = key["kind"].as_str().unwrap_or_default().to_string();
-            (
-                name,
-                kind,
-                key["required"] == true,
-                strings(&key["choices"]),
-            )
+        .map(|key| Known {
+            name: key["key"].as_str().unwrap_or_default(),
+            kind: key["kind"].as_str().unwrap_or_default(),
+            required: key["required"] == true,
+            choices: strings(&key["choices"]),
         })
         .collect()
 }
 
 /// The known key nearest `written`, where one is near enough to be meant.
-fn nearest<'k>(written: &str, known: impl Iterator<Item = &'k str>) -> Option<String> {
+fn nearest<'k>(written: &str, known: impl Iterator<Item = &'k str>) -> Option<&'k str> {
     known
         .map(|key| (distance(written, key), key))
         .filter(|(far, key)| *far <= 2.max(key.len() / 3))
         .min()
-        .map(|(_, key)| key.to_string())
+        .map(|(_, key)| key)
 }
 
 /// How many letters must change to turn one word into the other.
@@ -187,10 +185,7 @@ mod tests {
         let known = ["address", "name", "start"];
         // A key spelled wrong on purpose: address with one d.
         let wrong = "address".replacen("dd", "d", 1);
-        assert_eq!(
-            nearest(&wrong, known.into_iter()).as_deref(),
-            Some("address")
-        );
+        assert_eq!(nearest(&wrong, known.into_iter()), Some("address"));
         assert_eq!(nearest("color", known.into_iter()), None);
         assert_eq!(
             quoted(&format!("unknown field `{wrong}`, expected one of `a`")),

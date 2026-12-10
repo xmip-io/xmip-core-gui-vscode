@@ -18,33 +18,44 @@
 use serde_json::{Value, json};
 
 use crate::designer::{Unanswered, parsed, text_edit};
-use crate::process_design;
+use crate::process_design::{self, Unmade};
 
 /// The methods this file answers.
-pub const METHODS: [&str; 3] = [VIEW, EDIT, COMPILE];
+pub(crate) const METHODS: [&str; 3] = [VIEW, EDIT, COMPILE];
 
 const VIEW: &str = "xmip/process";
 const EDIT: &str = "xmip/processEdit";
 const COMPILE: &str = "xmip/processCompile";
 
+/// A design its format or the generator would not draw, edit or compile is
+/// the request refused, in their words.
+impl From<Unmade> for Unanswered {
+    fn from(unmade: Unmade) -> Self {
+        Self::Refused(unmade.to_string())
+    }
+}
+
 /// Answer `method` over `params`; `document` is the design's text.
 ///
 /// # Errors
 /// [`Unanswered`], saying which of the three it was.
-pub fn answer(method: &str, params: &Value, document: Option<&str>) -> Result<Value, Unanswered> {
+pub(crate) fn answer(
+    method: &str,
+    params: &Value,
+    document: Option<&str>,
+) -> Result<Value, Unanswered> {
     let needed = |key: &str| Unanswered::Params(format!("{method} needs {key}"));
     let text = document.ok_or_else(|| needed("a text or an open uri"))?;
     match method {
-        VIEW => parsed(&process_design::view(text).map_err(Unanswered::Refused)?),
+        VIEW => parsed(&process_design::view(text)?),
         EDIT => {
             let edit = params.get("edit").ok_or_else(|| needed("an edit"))?;
-            let edited =
-                process_design::edit(text, &edit.to_string()).map_err(Unanswered::Refused)?;
+            let edited = process_design::edit(text, &edit.to_string())?;
             Ok(text_edit(text, &edited))
         }
         COMPILE => {
             let asked = compile_argument(params).ok_or_else(|| needed("a design and a module"))?;
-            parsed(&process_design::compile(text, &asked.to_string()).map_err(Unanswered::Refused)?)
+            parsed(&process_design::compile(text, &asked.to_string())?)
         }
         _ => Err(Unanswered::Params(format!(
             "{method} is not a Work Process designer request"
@@ -69,6 +80,7 @@ fn compile_argument(params: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn a_compile_is_asked_with_what_the_request_gives_and_nothing_else() {
@@ -89,11 +101,10 @@ mod tests {
     #[test]
     fn a_request_with_no_design_text_is_refused_naming_what_it_needs() {
         let refused = answer(VIEW, &json!({}), None);
-        assert_eq!(
+        assert_matches!(
             refused,
-            Err(Unanswered::Params(
-                "xmip/process needs a text or an open uri".into()
-            ))
+            Err(Unanswered::Params(ref said)) if said == "xmip/process needs a text or an open uri",
+            "{refused:?}"
         );
     }
 }

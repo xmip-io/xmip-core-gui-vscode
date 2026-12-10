@@ -10,6 +10,8 @@
 //! names it. The extension asks the developer the questions this sends and
 //! sends the answers back; it writes nothing itself.
 
+use std::borrow::Cow;
+
 use serde_json::{Value, json};
 
 use crate::designer::Unanswered;
@@ -18,10 +20,10 @@ use crate::model::{Entry, Model, list, strings};
 use crate::runtime::Runtime;
 
 /// The server's commands, run through `workspace/executeCommand`.
-pub const EDIT: &str = "xmip.server.edit";
-pub const ADD: &str = "xmip.server.add";
-pub const RENAME: &str = "xmip.server.rename";
-pub const COMMANDS: [&str; 3] = [EDIT, ADD, RENAME];
+pub(crate) const EDIT: &str = "xmip.server.edit";
+pub(crate) const ADD: &str = "xmip.server.add";
+pub(crate) const RENAME: &str = "xmip.server.rename";
+pub(crate) const COMMANDS: [&str; 3] = [EDIT, ADD, RENAME];
 
 /// The extension's commands, which ask the developer and then run one of
 /// the server's.
@@ -31,7 +33,7 @@ const ASK_RENAME: &str = "xmip.rename";
 /// The actions on the entry at `offset`: add beside it or within it,
 /// rename it, delete it alone or with what names it.
 #[must_use]
-pub fn at(model: &Model, uri: &str, offset: usize) -> Vec<Value> {
+pub(crate) fn at(model: &Model, uri: &str, offset: usize) -> Vec<Value> {
     let section = model
         .table_at(offset)
         .map_or_default(|table| strings(&table["section"]));
@@ -40,9 +42,8 @@ pub fn at(model: &Model, uri: &str, offset: usize) -> Vec<Value> {
         .owner(&section)
         .filter(|entry| entry.section.len() > 1)
     {
-        let what = format!("{} '{}'", entry.title, entry.name);
         actions.push(action(
-            &format!("Rename {what}"),
+            &format!("Rename {} '{}'", entry.title, entry.name),
             ASK_RENAME,
             &rename_arguments(uri, &entry),
         ));
@@ -52,17 +53,21 @@ pub fn at(model: &Model, uri: &str, offset: usize) -> Vec<Value> {
                 .map(|(title, arguments)| action(&title, EDIT, &arguments)),
         );
     }
-    let holder = places(model, uri)
-        .into_iter()
+    let places = places(model, uri);
+    let holder = places
+        .iter()
         .filter(|place| section.starts_with(&strings(&place["holder"])))
         .max_by_key(|place| list(&place["holder"]).len())
-        .map(|place| strings(&place["holder"]));
-    for place in places(model, uri) {
-        if holder.as_ref() == Some(&strings(&place["holder"])) {
-            let title = place["label"].as_str().unwrap_or_default();
-            actions.push(action(title, ASK_ADD, &place["arguments"]));
-        }
-    }
+        .map(|place| &place["holder"]);
+    actions.extend(
+        places
+            .iter()
+            .filter(|place| Some(&place["holder"]) == holder)
+            .map(|place| {
+                let title = place["label"].as_str().unwrap_or_default();
+                action(title, ASK_ADD, &place["arguments"])
+            }),
+    );
     actions
 }
 
@@ -99,7 +104,7 @@ fn deletions(model: &Model, uri: &str, entry: &Entry<'_>) -> Vec<(String, Value)
 /// one, each Application's Subscriptions, and a new node. Each with what
 /// the extension asks before it adds one.
 #[must_use]
-pub fn places(model: &Model, uri: &str) -> Vec<Value> {
+pub(crate) fn places(model: &Model, uri: &str) -> Vec<Value> {
     let mut found = vec![json!({
         "label": "Declare a node", "holder": [],
         "arguments": { "uri": uri, "node": true, "title": "node", "questions": [] },
@@ -108,7 +113,7 @@ pub fn places(model: &Model, uri: &str) -> Vec<Value> {
         let title = view["title"].as_str().unwrap_or_default();
         for place in list(&view["places"]) {
             let section = strings(&place["section"]);
-            let holder = section[..section.len().saturating_sub(1)].to_vec();
+            let holder = &section[..section.len().saturating_sub(1)];
             let label = format!(
                 "Add {title} to {}",
                 place["scope"].as_str().unwrap_or_default()
@@ -149,14 +154,14 @@ pub fn places(model: &Model, uri: &str) -> Vec<Value> {
 
 /// What a new entry of the list at `section` cannot be without, beyond its
 /// name: each required key, its kind and the words it reads.
-fn questions(model: &Model, section: &[String]) -> Vec<Value> {
+fn questions(model: &Model, section: &[&str]) -> Vec<Value> {
     let Some((list_key, holder)) = section.split_last() else {
         return Vec::new();
     };
-    let held = model
+    let mut table = model
         .table(holder)
         .map_or_default(|table| strings(&table["table"]));
-    let table = [held, vec![list_key.clone()]].concat();
+    table.push(*list_key);
     model
         .keys_of(&table)
         .into_iter()
@@ -164,10 +169,11 @@ fn questions(model: &Model, section: &[String]) -> Vec<Value> {
             key["required"] == true && !matches!(key["key"].as_str(), Some("name" | "id"))
         })
         .map(|key| {
-            let mut options = strings(&key["choices"]);
-            if key["kind"] == "boolean" {
-                options = vec!["true".to_string(), "false".to_string()];
-            }
+            let options = if key["kind"] == "boolean" {
+                vec!["true", "false"]
+            } else {
+                strings(&key["choices"])
+            };
             let options: Vec<Value> = options
                 .iter()
                 .map(|o| json!({ "label": o, "value": o }))
@@ -179,7 +185,7 @@ fn questions(model: &Model, section: &[String]) -> Vec<Value> {
 
 /// Every entry that may be deleted, with the choices deleting it offers.
 #[must_use]
-pub fn entries(model: &Model, uri: &str) -> Vec<Value> {
+pub(crate) fn entries(model: &Model, uri: &str) -> Vec<Value> {
     model
         .entries()
         .into_iter()
@@ -205,7 +211,7 @@ pub fn entries(model: &Model, uri: &str) -> Vec<Value> {
 ///
 /// # Errors
 /// Arguments the command does not take, or the runtime's refusal.
-pub fn run(
+pub(crate) fn run(
     runtime: &Runtime,
     text: &str,
     command: &str,
@@ -213,15 +219,12 @@ pub fn run(
 ) -> Result<String, Unanswered> {
     let wanted = |key: &str| Unanswered::Params(format!("{command} needs {key}"));
     let change = match command {
-        EDIT => arguments
-            .get("edit")
-            .cloned()
-            .ok_or_else(|| wanted("an edit"))?,
+        EDIT => Cow::Borrowed(arguments.get("edit").ok_or_else(|| wanted("an edit"))?),
         RENAME => {
             let name = arguments["name"].as_str().ok_or_else(|| wanted("a name"))?;
-            edit::rename(&strings(&arguments["section"]), name)
+            Cow::Owned(edit::rename(&strings(&arguments["section"]), name))
         }
-        ADD => added(arguments).map_err(Unanswered::Refused)?,
+        ADD => Cow::Owned(added(arguments)?),
         _ => {
             return Err(Unanswered::Params(format!(
                 "{command} is not a command xmip-lsp runs"
@@ -233,7 +236,10 @@ pub fn run(
 
 /// The edit adding what `arguments` say: a node, a Subscription, or an
 /// entry with the developer's answers.
-fn added(arguments: &Value) -> Result<Value, String> {
+///
+/// # Errors
+/// An answer that is not the kind its key reads, refused in its words.
+fn added(arguments: &Value) -> Result<Value, Unanswered> {
     let name = arguments["name"].as_str().unwrap_or_default();
     let answers = list(&arguments["answers"]);
     if arguments["node"] == true {
@@ -251,15 +257,10 @@ fn added(arguments: &Value) -> Result<Value, String> {
         .iter()
         .map(|answer| {
             let kind = answer["kind"].as_str().unwrap_or_default();
-            let literal = edit::literal(kind, answer["value"].as_str().unwrap_or_default())
-                .map_err(|refused| match refused {
-                    Unanswered::Refused(said)
-                    | Unanswered::Params(said)
-                    | Unanswered::Unavailable(said) => said,
-                })?;
+            let literal = edit::literal(kind, answer["value"].as_str().unwrap_or_default())?;
             Ok(json!({ "key": [answer["key"]], "value": literal }))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, Unanswered>>()?;
     Ok(edit::add_entry(
         &strings(&arguments["section"]),
         name,

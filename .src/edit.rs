@@ -5,6 +5,8 @@
 //! the one value a developer typed in answer to a question, written as the
 //! kind the key declares.
 
+use std::borrow::Cow;
+
 use abi::operate::design::CLUSTER_EDIT_ENTRYPOINT;
 use serde_json::{Value, json};
 
@@ -15,51 +17,51 @@ use crate::runtime::Runtime;
 ///
 /// # Errors
 /// The runtime could not be asked, or refused the edit in its own words.
-pub fn made(runtime: &Runtime, text: &str, edit: &Value) -> Result<String, Unanswered> {
+pub(crate) fn made(runtime: &Runtime, text: &str, edit: &Value) -> Result<String, Unanswered> {
     ask(runtime, CLUSTER_EDIT_ENTRYPOINT, text, &edit.to_string())
 }
 
 /// Rename the entry or node at `section`, and every name standing for it.
 #[must_use]
-pub fn rename(section: &[String], name: &str) -> Value {
+pub(crate) fn rename(section: &[&str], name: &str) -> Value {
     json!({ "rename": { "section": section, "name": name } })
 }
 
 /// Remove the entry or node at `section`, with what names it when
 /// `references`.
 #[must_use]
-pub fn remove(section: &[String], references: bool) -> Value {
+pub(crate) fn remove(section: &[&str], references: bool) -> Value {
     json!({ "remove-entry": { "section": section, "references": references } })
 }
 
 /// Make a reference name `name`.
 #[must_use]
-pub fn refer(holder: &Value, key: &Value, index: &Value, name: &str) -> Value {
+pub(crate) fn refer(holder: &Value, key: &Value, index: &Value, name: &str) -> Value {
     json!({ "refer": { "section": holder, "key": key, "index": index, "name": name } })
 }
 
 /// Rename a key of a table, its value kept.
 #[must_use]
-pub fn rename_key(section: &[String], key: &[String], to: &str) -> Value {
+pub(crate) fn rename_key(section: &[&str], key: &[&str], to: &str) -> Value {
     json!({ "rename-key": { "section": section, "key": key, "to": to } })
 }
 
 /// Write `value`, TOML, at `key` of the table at `section`.
 #[must_use]
-pub fn set(section: &[String], key: &[String], value: &str) -> Value {
+pub(crate) fn set(section: &[&str], key: &[&str], value: &str) -> Value {
     json!({ "set": { "section": section, "key": key, "value": value } })
 }
 
 /// Add the entry `name` to the list at `section`, with `values`: each
 /// `{ key, value }`, the value TOML.
 #[must_use]
-pub fn add_entry(section: &[String], name: &str, values: &[Value]) -> Value {
+pub(crate) fn add_entry(section: &[&str], name: &str, values: &[Value]) -> Value {
     json!({ "add-entry": { "section": section, "name": name, "values": values } })
 }
 
 /// Declare the node `name`.
 #[must_use]
-pub fn add_node(name: &str) -> Value {
+pub(crate) fn add_node(name: &str) -> Value {
     json!({ "add-node": { "name": name } })
 }
 
@@ -69,14 +71,14 @@ pub fn add_node(name: &str) -> Value {
 ///
 /// # Errors
 /// A boolean or an integer that is not one.
-pub fn literal(kind: &str, typed: &str) -> Result<String, Unanswered> {
+pub(crate) fn literal<'t>(kind: &str, typed: &'t str) -> Result<Cow<'t, str>, Unanswered> {
     let typed = typed.trim();
     match kind {
-        "boolean" if typed == "true" || typed == "false" => Ok(typed.to_string()),
-        "integer" if typed.parse::<i64>().is_ok() => Ok(typed.to_string()),
+        "boolean" if typed == "true" || typed == "false" => Ok(Cow::Borrowed(typed)),
+        "integer" if typed.parse::<i64>().is_ok() => Ok(Cow::Borrowed(typed)),
         "boolean" | "integer" => Err(Unanswered::Refused(format!("'{typed}' is not a {kind}"))),
         // A JSON string's escapes are TOML's basic string's.
-        _ => Ok(Value::from(typed).to_string()),
+        _ => Ok(Cow::Owned(Value::from(typed).to_string())),
     }
 }
 
@@ -84,14 +86,14 @@ pub fn literal(kind: &str, typed: &str) -> Result<String, Unanswered> {
 /// developer writes its own: the kind's empty value — no text, nothing
 /// counted, not so, the first word it reads.
 #[must_use]
-pub fn placeholder(kind: &str, choices: &[String]) -> String {
+pub(crate) fn placeholder(kind: &str, choices: &[&str]) -> Cow<'static, str> {
     match kind {
-        "boolean" => "false".to_string(),
-        "integer" => "0".to_string(),
-        "choice" if !choices.is_empty() => Value::from(choices[0].as_str()).to_string(),
-        "array" => "[]".to_string(),
-        "table" => "{}".to_string(),
-        _ => "\"\"".to_string(),
+        "boolean" => Cow::Borrowed("false"),
+        "integer" => Cow::Borrowed("0"),
+        "choice" if !choices.is_empty() => Cow::Owned(Value::from(choices[0]).to_string()),
+        "array" => Cow::Borrowed("[]"),
+        "table" => Cow::Borrowed("{}"),
+        _ => Cow::Borrowed("\"\""),
     }
 }
 
@@ -108,7 +110,7 @@ mod tests {
             literal("text", "C:\\in \"x\"").ok().as_deref(),
             Some("\"C:\\\\in \\\"x\\\"\"")
         );
-        assert_eq!(placeholder("choice", &["light".to_string()]), "\"light\"");
+        assert_eq!(placeholder("choice", &["light"]), "\"light\"");
         assert_eq!(placeholder("text", &[]), "\"\"");
     }
 }
