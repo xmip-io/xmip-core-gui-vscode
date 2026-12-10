@@ -2,7 +2,7 @@
 // 2026-10-22): what the chosen step or flow holds, each value changed in
 // place, and the problems that keep the design from compiling. Every change
 // is an edit xmip-lsp makes; which properties a kind takes is read by its name
-// (open problem 464).
+// (open problem 659).
 
 import type { Call, Diagram, Shape } from "./diagram.js";
 import { button, byId, edit, html } from "./dom.js";
