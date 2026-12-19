@@ -84,6 +84,18 @@
         "aliases": ["Xmip", "xmip"],
         "extensions": [".xmip"],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "xmip-firewall",
+        "aliases": ["Xmip firewall", "firewall"],
+        "extensions": [".firewall"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "xmip-proxy",
+        "aliases": ["Xmip proxy", "proxy"],
+        "extensions": [".proxy"],
+        "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
@@ -91,6 +103,16 @@
         "language": "xmip",
         "scopeName": "source.xmip",
         "path": "./syntaxes/xmip.tmLanguage.json"
+      },
+      {
+        "language": "xmip-firewall",
+        "scopeName": "source.xmip-firewall",
+        "path": "./syntaxes/firewall.tmLanguage.json"
+      },
+      {
+        "language": "xmip-proxy",
+        "scopeName": "source.xmip-proxy",
+        "path": "./syntaxes/proxy.tmLanguage.json"
       }
     ],
     "customEditors": [
@@ -102,7 +124,7 @@
             "filenamePattern": "*.xmip"
           }
         ],
-        "priority": "option"
+        "priority": "default"
       },
       {
         "viewType": "xmip.processDesigner",

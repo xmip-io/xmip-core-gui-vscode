@@ -22,6 +22,18 @@ Two parts, and the second is the substance:
   10 of the same header (`operate::design`, ADR-0064). It does not run the
   `xmip` command and does not link the runtime's crates.
 
+## Where a designer change belongs
+
+The native design component supplies each named declaration as a title and
+a typed edit template. The cluster and route views share a form that fills
+the name and returns the edit. The BPMN component describes a step once
+for the palette, canvas and properties panel. The language server carries
+these descriptions to VS Code. Add a webview control only for a new kind
+of interaction. Keep edit validation with the native component.
+
+Build the extension, language server and runtime together when changing
+these descriptions.
+
 ## What it does
 
 A `.xmip` document is validated on open, change and save, and the runtime's
@@ -37,6 +49,11 @@ comments and brackets in `extension/language-configuration.json`): the
 extension starts for a Xmip file, never for every TOML file, a crate's
 `Cargo.toml` among them. Its commands stand in the Command Palette under
 **Xmip**, those that work on a file only while a `.xmip` file is open.
+
+Environment `.firewall` and `.proxy` companions retain TOML syntax and have their
+own language IDs, sharing the TOML grammar and editing configuration. The cluster
+language client selects only `xmip`; companions are not validated as clusters.
+These file associations do not implement the planned FFPD canvas.
 
 The runtime library is the one the `--runtime <path>` flag names, which the
 extension passes from its `xmip.runtime.library` setting, required (the
@@ -180,10 +197,10 @@ is never edited (ADR-0031, amendment 2026-10-05). The Operation Desktop's
 Configure page edits the same file through the same section 10 exports, and
 slices it on save, exporting each node's signed slice to a folder, never
 delivering it (`../README.md`; ADR-0078, *What this settles*). That file opens
-in the **Xmip cluster designer**, a custom editor over the same text:
-**Open With...** on any `.xmip` file, the designer offered by the extension,
-never by the file's name, or the command **Xmip: Open in the cluster
-designer**. The text editor and the designer are two views of one document,
+in the **Xmip cluster designer** by default, a custom editor over the same text.
+VS Code's **Reopen Editor With... → Text Editor** opens its TOML directly;
+**Xmip: Open in the cluster designer** returns to the designer.
+The text editor and the designer are two views of one document,
 and a change in either shows in the other. Its title shows the cluster by
 the short name the file declares, `[service] short_name`, with its tooltip,
 the file as the workspace names it among it, both the runtime's words

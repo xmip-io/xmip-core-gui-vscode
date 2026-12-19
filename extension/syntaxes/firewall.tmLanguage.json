@@ -1,0 +1,8 @@
+{
+  "name": "Xmip firewall",
+  "scopeName": "source.xmip-firewall",
+  "comment": "A .firewall file contains TOML firewall openings, independent of cluster validation.",
+  "patterns": [
+    { "include": "source.toml" }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Xmip proxy",
+  "scopeName": "source.xmip-proxy",
+  "comment": "A .proxy file contains TOML proxy settings, independent of cluster validation.",
+  "patterns": [
+    { "include": "source.toml" }
+  ]
+}

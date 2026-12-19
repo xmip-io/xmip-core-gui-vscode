@@ -1,8 +1,7 @@
 // The Work Process designer's properties panel (ADR-0066, amendment
 // 2026-10-22): what the chosen step or flow holds, each value changed in
 // place, and the problems that keep the design from compiling. Every change
-// is an edit xmip-lsp makes; which properties a kind takes is read by its name
-// (open problem 659).
+// is an edit xmip-lsp makes. The step declares its editable properties.
 
 import type { Call, Diagram, Shape } from "./diagram.js";
 import { button, byId, edit, html } from "./dom.js";
@@ -58,7 +57,7 @@ function shapeProperties(shape: Shape): void {
   const extension = (name: string, value: object | null): void => {
     edit({ edit: "extension", id: shape.id, name, value });
   };
-  if (shape.kind === "serviceTask") {
+  if (shape.presentation.properties.includes("call")) {
     const call = shape.call ?? { module: "", unit: "", settings: [] };
     const set = (part: Partial<Call>): void => {
       extension("call", { ...call, ...part });
@@ -72,7 +71,7 @@ function shapeProperties(shape: Shape): void {
       }),
     );
   }
-  if (shape.kind === "receiveTask") {
+  if (shape.presentation.properties.includes("batch")) {
     const batch = shape.batch ?? { most: "", within: null };
     properties.append(
       field("Batch: most", batch.most, (most) => {
@@ -83,12 +82,12 @@ function shapeProperties(shape: Shape): void {
       }),
     );
   }
-  if (["startEvent", "receiveTask", "messageCatch"].includes(shape.kind)) {
+  if (shape.presentation.properties.includes("correlation")) {
     properties.append(field("Correlation", shape.correlation ?? "", (correlation) => {
       extension("correlate", correlation === "" ? null : { correlation });
     }));
   }
-  if (shape.kind === "timerCatch" || shape.kind === "timerBoundary") {
+  if (shape.presentation.properties.includes("duration")) {
     properties.append(field("Duration", shape.timer ?? "", (duration) => {
       edit({ edit: "timer", id: shape.id, duration });
     }));

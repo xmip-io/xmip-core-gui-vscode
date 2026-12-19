@@ -7,7 +7,8 @@
 // there. A filter's text is one line of Xmip's expression language
 // (ADR-0066); the rows are a view of it, and "As text" shows that line.
 
-import { button, choice, edit as editFile, host, html, keyed, svg, tell } from "./dom.js";
+import { type Declarations, declare } from "./declarations.js";
+import { button, edit as editFile, host, html, keyed, svg, tell } from "./dom.js";
 import { type Editing, everything, type Part, part } from "./filter.js";
 import { forgetInput, keep, keptInput, keptValue } from "./kept.js";
 
@@ -33,6 +34,7 @@ interface RouteEdge {
   readonly kind: string;
 }
 export interface Routes {
+  readonly declarations: Declarations;
   readonly application: string;
   readonly nodes: readonly RouteNode[];
   readonly edges: readonly RouteEdge[];
@@ -115,7 +117,7 @@ export function showRoutes(container: HTMLElement, shown: Routes): void {
   drawing.append(canvas, side);
   container.replaceChildren(bar, drawing);
 
-  drawBar(bar, shown.application);
+  drawBar(bar, shown);
   tell(shown.problems.join(" · "), shown.problems.length > 0);
   draw();
   asText();
@@ -137,23 +139,10 @@ export function filterStructureAnswered(answer: Part): void {
 
 // -- The toolbar: add what the Application declares -------------------------
 
-function drawBar(bar: HTMLElement, shown: string): void {
-  const adds: Readonly<Record<string, string>> = {
-    "Receive Location": "add-receive-location",
-    "Work Process": "add-work-process",
-    "Send Port": "add-send-port",
-  };
-  const kind = choice(Object.keys(adds), "Receive Location", () => {});
-  const named = `routes.${shown}.declare`;
-  const name = keptInput(named);
-  name.placeholder = "name";
-  const add = button("Add", () => {
-    edit({ [adds[kind.value] ?? ""]: { name: name.value } });
-    name.value = "";
-    forgetInput(named);
-  });
+function drawBar(bar: HTMLElement, shown: Routes): void {
+  declare(bar, shown.declarations, `routes.${shown.application}.declare`, edit);
 
-  const subscribing = `routes.${shown}.subscription`;
+  const subscribing = `routes.${shown.application}.subscription`;
   const id = keptInput(subscribing);
   id.placeholder = "Subscription id";
   targets = html("select");
@@ -163,7 +152,6 @@ function drawBar(bar: HTMLElement, shown: string): void {
     forgetInput(subscribing);
   });
 
-  bar.append(html("span", "Declare", "label"), kind, name, add);
   bar.append(html("span", "Route", "label"), id, html("span", "to"), targets, subscribe);
 }
 

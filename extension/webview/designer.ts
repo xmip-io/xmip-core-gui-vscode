@@ -8,6 +8,7 @@
 // edit does to the text are all xmip-lsp's, and the TOML is only ever
 // written there.
 
+import { type Declarations, declare } from "./declarations.js";
 import { button, byId, edit, host, html, tell } from "./dom.js";
 import type { Part } from "./filter.js";
 import { forgetTyped, keep, keptInput, keptText } from "./kept.js";
@@ -44,6 +45,7 @@ interface Place {
   readonly scope: string;
 }
 interface View {
+  readonly declarations?: Declarations;
   readonly kind: string;
   readonly title: string;
   readonly note?: string;
@@ -134,17 +136,7 @@ function drawKind(view: View): void {
   if (view.entries.length === 0) {
     shown.append(html("p", "The file holds none.", "hint"));
   }
-  if (view.kind === "node") {
-    const name = keptInput("node.declare");
-    name.placeholder = "node name";
-    shown.append(
-      html("h3", "Declare a node"),
-      name,
-      button("Add", () => {
-        edit({ "add-node": { name: name.value } });
-      }),
-    );
-  }
+  declare(shown, view.declarations, `${view.kind}.declare`, edit);
   if (view.places.length > 0) {
     const where = html("select");
     for (const place of view.places) {

@@ -7,9 +7,15 @@ configuration** prints the runtime's whole report to the Xmip output
 channel. A `.xmip` file is the Xmip language, colored by the TOML grammar an
 installed TOML extension gives.
 
-A cluster's one file also opens in the **Xmip cluster designer**
-(**Open With...** on any `.xmip` file, or **Xmip: Open in the cluster
-designer**), titled by the short name the file declares, with a tooltip
+`.firewall` and `.proxy` documents also contain TOML. They have their own language
+identities and use the same installed TOML grammar and editing configuration.
+They open as text and are not submitted to the cluster validator or designer.
+The FFPD canvas and dedicated visual editors remain development work.
+
+A `.xmip` file opens in the **Xmip cluster designer** by default. Use VS Code's
+**Reopen Editor With... → Text Editor** to edit its TOML directly, or
+**Xmip: Open in the cluster designer** to return. The designer is titled by
+the short name the file declares, with a tooltip
 saying the rest: a view per
 artifact — Cluster, Node, Party, Module, Receive Port, Receive Location,
 Send Port, Send Location, Send Port Group, Prepare, Promote, Demote, Route,

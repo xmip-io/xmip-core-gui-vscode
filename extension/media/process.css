@@ -94,7 +94,7 @@ main.process {
     stroke-width: 1.5;
 }
 
-.shape.endEvent circle {
+.shape.terminal circle {
     stroke-width: 4;
 }
 
@@ -102,7 +102,7 @@ main.process {
     stroke-width: 1;
 }
 
-.shape.subProcess rect {
+.shape.frame rect {
     stroke-dasharray: 6 4;
     fill: transparent;
 }

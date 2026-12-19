@@ -8,12 +8,10 @@
 // XML is only ever written there.
 
 import {
-  boundary,
   depth,
   type Diagram,
   diamond,
   type Flow,
-  glyph,
   inside,
   round,
   type Shape,
@@ -66,7 +64,7 @@ function drawPalette(diagram: Diagram): void {
       adding = adding === kind ? undefined : kind;
       connecting = undefined;
       remember();
-      tell(adding === undefined ? "" : arming(kind));
+      tell(adding === undefined ? "" : arming(diagram, kind));
       drawPalette(diagram);
     });
     armed.className = adding === kind ? "armed" : "";
@@ -83,8 +81,8 @@ function drawPalette(diagram: Diagram): void {
   palette.append(connect);
 }
 
-function arming(kind: string): string {
-  return boundary(kind)
+function arming(diagram: Diagram, kind: string): string {
+  return diagram.boundaries.includes(kind)
     ? "Click the task or subprocess it is attached to."
     : "Click the canvas where it goes.";
 }
@@ -149,7 +147,7 @@ function drawCanvas(diagram: Diagram): void {
 
 /** The kind the palette armed, added at `x`, `y`; a boundary is added on its step. */
 function added(x: number, y: number): void {
-  if (adding === undefined || boundary(adding)) {
+  if (adding === undefined || drawn?.boundaries.includes(adding) === true) {
     return;
   }
   edit({ edit: "add", kind: adding, x, y });
@@ -159,7 +157,7 @@ function added(x: number, y: number): void {
 
 function drawShape(shape: Shape, diagram: Diagram): SVGElement {
   const group = svg("g", {
-    class: `shape ${shape.kind}${chosen === shape.id ? " chosen" : ""}`,
+    class: `shape ${shape.presentation.figure}${chosen === shape.id ? " chosen" : ""}`,
     transform: `translate(${shape.x} ${shape.y})`,
     tabindex: 0,
   });
@@ -167,19 +165,19 @@ function drawShape(shape: Shape, diagram: Diagram): SVGElement {
   if (round(shape)) {
     const radius = Math.min(width, height) / 2;
     group.append(svg("circle", { cx: radius, cy: radius, r: radius }));
-    if (shape.kind === "timerCatch" || shape.kind === "timerBoundary") {
+    if (shape.presentation.properties.includes("duration")) {
       group.append(svg("circle", { cx: radius, cy: radius, r: radius - 5, class: "inner" }));
     }
   } else if (diamond(shape)) {
     const points = `${width / 2},0 ${width},${height / 2} ${width / 2},${height} 0,${height / 2}`;
     group.append(svg("polygon", { points }));
     const mark = svg("text", { x: width / 2, y: height / 2 + 6, class: "mark" });
-    mark.textContent = shape.kind === "parallelGateway" ? "+" : "×";
+    mark.textContent = shape.presentation.glyph;
     group.append(mark);
   } else {
     group.append(svg("rect", { width, height, rx: 10 }));
     const marked = svg("text", { x: 8, y: 16, class: "glyph" });
-    marked.textContent = glyph(shape.kind);
+    marked.textContent = shape.presentation.glyph;
     group.append(marked);
   }
   const caption = svg("text", { x: width / 2, y: inside(shape) ? height / 2 + 4 : height + 14 });
@@ -245,7 +243,7 @@ window.addEventListener("mouseup", (event) => {
 });
 
 function clicked(shape: Shape): void {
-  if (adding !== undefined && boundary(adding)) {
+  if (adding !== undefined && drawn?.boundaries.includes(adding) === true) {
     const x = shape.x + shape.width - 18;
     const y = shape.y + shape.height - 18;
     edit({ edit: "add", kind: adding, x, y, attached: shape.id });
