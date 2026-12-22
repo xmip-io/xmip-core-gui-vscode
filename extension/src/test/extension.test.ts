@@ -41,6 +41,9 @@ void test("activation registers the command and starts the server from the setti
     const name of [
       "xmip.validate",
       "xmip.openDesigner",
+      "xmip.exportIntegration",
+      "xmip.importIntegration",
+      "xmip.exportBindings",
       "xmip.openOperations",
       "xmip.add",
       "xmip.rename",

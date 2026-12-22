@@ -24,6 +24,21 @@
   "contributes": {
     "commands": [
       {
+        "command": "xmip.exportIntegration",
+        "title": "Export Integration with Dependencies…",
+        "category": "Xmip"
+      },
+      {
+        "command": "xmip.importIntegration",
+        "title": "Import Integration for Review…",
+        "category": "Xmip"
+      },
+      {
+        "command": "xmip.exportBindings",
+        "title": "Export Integration Bindings…",
+        "category": "Xmip"
+      },
+      {
         "command": "xmip.validate",
         "title": "Validate node configuration",
         "category": "Xmip"
@@ -56,6 +71,18 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "xmip.exportIntegration",
+          "when": "resourceExtname == .xmip"
+        },
+        {
+          "command": "xmip.importIntegration",
+          "when": "resourceExtname == .xmip"
+        },
+        {
+          "command": "xmip.exportBindings",
+          "when": "resourceExtname == .xmip"
+        },
         {
           "command": "xmip.validate",
           "when": "resourceLangId == xmip"

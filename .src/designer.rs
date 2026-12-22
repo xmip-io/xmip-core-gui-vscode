@@ -37,7 +37,9 @@ use crate::text::position;
 use crate::unavailable::Unavailable;
 
 /// The methods this file answers.
-pub(crate) const METHODS: [&str; 4] = [VIEWS, FILTER_STRUCTURE, FILTER_TEXT, EDIT];
+pub(crate) const METHODS: [&str; 5] = [VIEWS, FILTER_STRUCTURE, FILTER_TEXT, EDIT, INTEGRATION];
+
+const INTEGRATION: &str = "xmip/integration";
 
 const VIEWS: &str = "xmip/views";
 const FILTER_STRUCTURE: &str = "xmip/filterStructure";
@@ -95,6 +97,21 @@ pub(crate) fn answer(
     let needed = |key: &str| Unanswered::Params(format!("{method} needs {key}"));
 
     match method {
+        INTEGRATION => {
+            let text = document.ok_or_else(|| needed("a text or an open uri"))?;
+            let request = params.get("request").ok_or_else(|| needed("an Integration request"))?;
+            let answer = ask(
+                runtime,
+                abi::operate::design::INTEGRATION_ENTRYPOINT,
+                text,
+                &request.to_string(),
+            )?;
+            if request["action"] == "list" {
+                Ok(json!({"names": parsed(&answer)?}))
+            } else {
+                Ok(json!({"document": answer}))
+            }
+        }
         VIEWS => {
             let text = document.ok_or_else(|| needed("a text or an open uri"))?;
             let mut views = parsed(&ask(runtime, CLUSTER_VIEWS_ENTRYPOINT, text, "")?)?;

@@ -21,6 +21,7 @@ import {
 import { registerCommands } from "./commands.js";
 import { ClusterDesigner, viewType } from "./designer.js";
 import { ProcessDesigner, processViewType } from "./process.js";
+import { integrationCommands } from "./integration.js";
 import { validate } from "./requests.js";
 
 let client: LanguageClient | undefined;
@@ -44,6 +45,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("xmip.openDesigner", () => openDesigner()),
     vscode.commands.registerCommand("xmip.openOperations", () => openOperations()),
     ...registerCommands(running),
+    ...integrationCommands(running),
     vscode.window.registerCustomEditorProvider(
       viewType,
       new ClusterDesigner(context.extensionUri, running),

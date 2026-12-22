@@ -441,3 +441,8 @@ issue and pull-request defaults are inherited from
 not overridden locally. The included workflow is manual-only and verifies the
 Rust half through `xmip-io/.github@v1` and the TypeScript half with
 `npm ci`, compile and test (ADR-0052 clause 6).
+
+## Integration promotion
+
+Right-click an environment to export a design, inspect bindings or review an import.
+See `module/platform/configure/doc/integration-promotion.md` in the Xmip workspace for examples.
