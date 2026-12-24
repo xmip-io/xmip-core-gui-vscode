@@ -31,8 +31,21 @@ A dashed connection marked **Verified later** preserves an unresolved
 reference. These connections describe the open design, independent of
 live traffic or endpoint availability.
 
-Search by
-name, type or scope. Selecting a card opens its properties and changes
+Choose **Integration flow** to follow one branch from a Receive Location
+through its optional Receive Port. Pick an integration, a source and a
+Subscription. The initial preview prefers a direct Send Port. Check the
+filter on the canvas. A Message can match several Subscriptions and this
+preview does not evaluate a live Message. **No match · DMQ** shows where
+an unmatched Message goes.
+
+At a Work Process, choose another Subscription only to explore what
+happens if it publishes a Message. A Send Port Group shows its member
+ports side by side where space permits. Each port lists its Send Locations
+in delivery order. The first successful delivery completes that port.
+Select a linked card to inspect it or choose **Artifacts** to return.
+Tracing a branch leaves the TOML unchanged.
+
+Search by name, type or scope. Selecting a card opens its properties and changes
 the toolbox to show the keys offered by the language server. Select a key
 or drop it on the canvas, then review the value and choose **Set**.
 For a Party identity you can switch from Incoming to Both in place.

@@ -8,9 +8,11 @@
 // edit does to the text are all xmip-lsp's, and the TOML is only ever
 // written there.
 
-import { artifactViews, canvas, identities, type Identity, type Issue, problems } from "./canvas.js";
+import { artifactViews, canvas, cards, clearCanvas, identities, type Identity, type Issue, problems } from "./canvas.js";
 import { toolboxes } from "./toolboxes.js";
 import { locationForm, placement, portTool, type Target } from "./context.js";
+import { integrations } from "./flow.js";
+import { flowCanvas } from "./flowCanvas.js";
 import { type Declarations, declare } from "./declarations.js";
 import { button, byId, drawing, edit, host, html, tell } from "./dom.js";
 import { addForm, created } from "./draft.js";
@@ -111,6 +113,7 @@ function chosenEntry(): Entry | undefined {
 }
 
 function choose(nextKind: string, nextEntry: string | undefined): void {
+  mode(false);
   kind = nextKind;
   entry = nextEntry;
   keep("kind", kind);
@@ -120,6 +123,18 @@ function choose(nextKind: string, nextEntry: string | undefined): void {
 
 // -- The navigation: every kind, and its entries ----------------------------
 
+let tracing = keptText("mode") === "flow";
+let preferred: Entry | undefined;
+const toggle = button("Integration flow", () => {
+  preferred = tracing ? undefined : chosenEntry();
+  mode(!tracing);
+  draw();
+});
+function mode(enabled: boolean): void {
+  tracing = enabled;
+  keep("mode", enabled ? "flow" : undefined);
+}
+byId("bar").append(toggle);
 const settings = html("select");
 settings.title = "Settings for the open file";
 settings.setAttribute("aria-label", "Settings");
@@ -315,6 +330,22 @@ function draw(): void {
     return;
   }
   const chosen = chosenEntry();
+  const owners = integrations(artifacts);
+  toggle.hidden = owners.length === 0;
+  if (!owners.length) mode(false);
+  toggle.textContent = tracing ? "Artifacts" : "Integration flow";
+  toggle.setAttribute("aria-pressed", String(tracing));
+  byId("find").hidden = tracing;
+  if (tracing) {
+    clearCanvas();
+    toolboxes(kinds, artifacts, undefined, undefined, addArtifact, draw);
+    flowCanvas(byId("board"), shown, owners, artifacts, views?.references ?? [], preferred, {
+      open: (next, artifact) => choose(next.kind, path(artifact.section)),
+      drops: cards,
+    });
+    preferred = undefined;
+    return;
+  }
   canvas(artifacts, view, chosen, views?.references ?? [], (next, artifact) => {
     choose(next.kind, artifact === undefined ? undefined : path(artifact.section));
   });

@@ -35,7 +35,7 @@ byId("bar").append(button("Open text beside", () => host.postMessage({ type: "te
 
 type Use = (target?: Target) => void;
 let dragged: { use: Use; view?: View | undefined } | undefined;
-const cards = new Map<HTMLElement, Target>();
+export const cards = new Map<HTMLElement, Target>();
 
 export function tool(label: string, use: Use, view?: View): HTMLButtonElement {
   const item = button(label, () => use());
@@ -66,7 +66,7 @@ board.addEventListener("dragover", (event) => {
 board.addEventListener("drop", (event) => {
   event.preventDefault();
   const action = dragged;
-  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(".artifact, .relation");
+  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(".artifact, .relation, .flow-card");
   const target = card && cards.get(card);
   const invalid = card && !card.classList.contains("compatible");
   clearDrag();
@@ -95,6 +95,14 @@ export function artifactViews(views: readonly View[]): View[] {
 
 let disconnect: (() => void) | undefined;
 
+export function clearCanvas(): void {
+  clearDrag();
+  disconnect?.();
+  disconnect = undefined;
+  find.oninput = null;
+  cards.clear();
+}
+
 export function canvas(
   views: readonly View[],
   current: View,
@@ -102,14 +110,8 @@ export function canvas(
   references: readonly Reference[],
   open: (view: View, entry?: Entry) => void,
 ): void {
-  clearDrag();
-  disconnect?.();
-  disconnect = undefined;
-  if (selected?.routes) {
-    find.oninput = null;
-    cards.clear();
-    return;
-  }
+  clearCanvas();
+  if (selected?.routes) return;
   const graph = relationships(views, references);
   const draw = (): void => {
     const query = find.value.trim().toLowerCase();

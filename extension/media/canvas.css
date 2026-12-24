@@ -1,4 +1,5 @@
 @import "./relationships.css";
+@import "./flow.css";
 
 /* One cluster document, with a toolbox, a flexible board and an inspector. */
 .studio {

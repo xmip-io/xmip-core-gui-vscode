@@ -1,0 +1,80 @@
+.flow-path {
+    max-width: 760px;
+    margin: 0 auto;
+    text-align: center;
+    padding-bottom: 12px;
+}
+.flow-path h2 {
+    font-size: 1.15em;
+    margin: 0 0 12px;
+}
+.flow-card, .flow-controls, .flow-controls label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+.flow-controls {
+    gap: 14px;
+}
+.flow-controls select {
+    min-width: 0;
+    width: 100%;
+    padding: 6px;
+}
+.flow-card {
+    width: min(100%, 390px);
+    box-sizing: border-box;
+    margin: auto;
+    padding: 9px 14px;
+    text-align: left;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-panel-border);
+    border-left: 3px solid var(--vscode-textLink-foreground);
+    border-radius: 6px;
+    color: var(--vscode-foreground);
+    overflow-wrap: anywhere;
+}
+.flow-card small {
+    color: var(--vscode-textLink-foreground);
+    font-weight: 600;
+}
+.flow-card span, .flow-card code {
+    color: var(--vscode-descriptionForeground);
+    white-space: pre-wrap;
+}
+.flow-card.compatible {
+    outline: 1px dashed var(--vscode-focusBorder);
+}
+button.flow-card:hover {
+    background: var(--vscode-list-hoverBackground);
+    border-color: var(--vscode-focusBorder);
+}
+.flow-card.flow-filter {
+    border-left-style: double;
+    border-left-width: 5px;
+}
+.flow-wire {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    padding: 4px;
+    font-size: 0.9em;
+    color: var(--vscode-descriptionForeground);
+}
+.flow-wire::before {
+    content: "↓";
+    font-size: 1.25em;
+    color: var(--vscode-textLink-foreground);
+}
+.flow-branches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 10px;
+}
+.flow-branch {
+    min-width: 0;
+}
+.flow-branch .flow-card + .flow-card {
+    margin-top: 5px;
+}
