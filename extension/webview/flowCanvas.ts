@@ -1,7 +1,8 @@
 import type { Target } from "./context.js";
 import type { Entry, View } from "./designer.js";
-import { button, html } from "./dom.js";
+import { html } from "./dom.js";
 import { integrationFlow, type Flow, type Selection, type Step } from "./flow.js";
+import { flowEditor, type Bind } from "./flowEdit.js";
 import { keep, keptValue } from "./kept.js";
 import type { Reference } from "./verification.js";
 
@@ -26,10 +27,13 @@ function picker(
   parent.append(label);
 }
 
-function card(title: string, name: string, actions: Actions, target?: Target): HTMLElement {
-  const item = target ? button("", () => actions.open(target.view, target.entry)) : html("div");
+function card(
+  title: string, name: string, actions: Actions, target?: Target, movable = false,
+): HTMLElement {
+  const item = target || movable ? html("button") : html("div");
   item.className = "flow-card";
   if (target) {
+    item.addEventListener("click", () => actions.open(target.view, target.entry));
     item.title = "Inspect " + target.entry.name;
     if (target.view.kind !== "route") actions.drops.set(item, target);
   }
@@ -53,7 +57,9 @@ function wire(text: string): HTMLElement {
   return html("div", text, "flow-wire");
 }
 
-function delivery(parent: HTMLElement, flow: Flow, end: Step, actions: Actions): void {
+function delivery(
+  parent: HTMLElement, flow: Flow, end: Step, actions: Actions, bind: Bind,
+): void {
   const grouped = end.kind === "send-port-group";
   if (grouped) parent.append(step(flow, end, actions), wire("Group members"));
   const ports = grouped ? flow.members(end) : [end];
@@ -62,10 +68,17 @@ function delivery(parent: HTMLElement, flow: Flow, end: Step, actions: Actions):
   for (const port of ports) {
     const branch = html("div", undefined, "flow-branch");
     branch.append(step(flow, port, actions), wire("Stream · delivery order"));
-    const order = flow.target(port)?.entry.delivery_order ?? [];
+    const entry = flow.target(port)?.entry;
+    const order = entry?.delivery_order ?? [];
+    if (order.length > 1) {
+      branch.append(html("small", "Drag or select two Locations to change priority.", "hint"));
+    }
     if (!order.length) branch.append(html("small", "Send Location · Verified later"));
     for (const [index, name] of order.entries()) {
-      branch.append(card("Send Location · " + (index + 1), name, actions));
+      const movable = order.length > 1;
+      const item = card("Send Location · " + (index + 1), name, actions, undefined, movable);
+      if (entry && movable) bind(item, { kind: "location", port: entry, index });
+      branch.append(item);
     }
     branches.append(branch);
   }
@@ -96,7 +109,8 @@ export function flowCanvas(
     return end && preferred && (flow.target(end)?.entry === preferred ||
       flow.members(end).some((member) => flow.target(member)?.entry === preferred));
   };
-  const first = options.find(matches) ?? options.find((s) => flow.destination(s)?.kind === "send-port")
+  const first = options.find(matches)
+    ?? options.find((s) => flow.destination(s)?.kind === "send-port")
     ?? options[0];
   const ids = saved?.source === source?.id && saved && !options.some(matches)
     ? saved.branches : first ? [first.id] : [];
@@ -126,9 +140,13 @@ export function flowCanvas(
     path.append(html("p", "No Receive Location is defined in this integration."));
     return;
   }
-  picker(controls, "Receive Location", flow.sources.map((s) => s.name), flow.sources.indexOf(source),
+  picker(controls, "Receive Location", flow.sources.map((s) => s.name),
+    flow.sources.indexOf(source),
     (i) => update({ owner: owner.name, source: flow.sources[i]!.id, branches: [] }));
-  path.append(step(flow, source, actions));
+  const bind = flowEditor(flow, inspector);
+  const inbound = step(flow, source, actions);
+  bind(inbound, { kind: "source", node: source });
+  path.append(inbound);
   const port = flow.receivePort(source);
   if (port) {
     const item = card("Receive Port", port.name, actions, port.link);
@@ -150,10 +168,12 @@ export function flowCanvas(
         update({ owner: owner.name, source: source.id, branches: prior });
       });
   };
-  controls.append(html("p", "Follow one matching branch. A Message can match several filters.", "hint"));
+  controls.append(html("p",
+    "Follow one matching branch. A Message can match several filters.", "hint"));
   for (const [index, { branch, end }] of hops.entries()) {
     branchPicker(index, index ? flow.subscriptions : options, branch);
     const filter = card("Subscription", branch.name, actions, { view: route, entry: owner });
+    bind(filter, { kind: "branch", node: branch });
     filter.classList.add("flow-filter");
     if (branch.summary) filter.append(html("code", branch.summary));
     path.append(wire(index ? "If the Work Process publishes a Message" : "Published Message"),
@@ -163,7 +183,7 @@ export function flowCanvas(
       return;
     }
     if (end.kind !== "work-process") {
-      delivery(path, flow, end, actions);
+      delivery(path, flow, end, actions, bind);
       return;
     }
     path.append(step(flow, end, actions));

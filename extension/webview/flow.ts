@@ -39,6 +39,7 @@ export function integrationFlow(
     return edges.get(JSON.stringify([node.id, kind])) ?? [];
   }
 
+  const ports: Entry[] = [];
   const paths = new Map<string, Target>();
   const entries = new Map<string, Target>();
   const local = (section: readonly string[]) =>
@@ -47,6 +48,7 @@ export function integrationFlow(
   for (const view of views) {
     for (const entry of view.entries) {
       if (!local(entry.section)) continue;
+      if (view.kind === "receive-port") ports.push(entry);
       paths.set(JSON.stringify(entry.section), { view, entry });
       entries.set(JSON.stringify([view.kind, entry.name]), { view, entry });
     }
@@ -86,7 +88,39 @@ export function integrationFlow(
     }
     return hops;
   }
-  return { sources, subscriptions, target, uses, receivePort, destination, members, offered, trace };
+  const destinations = routes.nodes.filter((node) => node.target);
+  function connect(branch: Step, end: Step) {
+    if (!subscriptions.includes(branch) || !destinations.includes(end)) return;
+    if (destination(branch) === end) return;
+    const edit = { connect: { subscription: branch.name, target: end.id } };
+    return { application: { application: routes.application, edit } };
+  }
+  function link(source: Step, port: Entry) {
+    const location = target(source);
+    if (!location || !sources.includes(source) || !ports.includes(port)) return;
+    if (receivePort(source)?.name === port.name) return;
+    return fieldEdit(location.entry, "receive_port", port.name);
+  }
+  return {
+    sources, subscriptions, target, uses, receivePort, destination, members, offered, trace,
+    ports, destinations, connect, link,
+  };
 }
 
 export type Flow = ReturnType<typeof integrationFlow>;
+
+// The Set command takes a TOML literal. For strings and lists of strings
+// JSON quoting also works in TOML, except for an unescaped DEL.
+function fieldEdit(entry: Entry, key: string, names: string | string[]) {
+  const quote = (name: string) => JSON.stringify(name).replaceAll("\x7f", "\\u007f");
+  const value = typeof names === "string" ? quote(names) : "[" + names.map(quote).join(", ") + "]";
+  return { set: { section: entry.section, key: [key], value } };
+}
+
+export function reorder(port: Entry, from: number, to: number) {
+  const order = [...(port.delivery_order ?? [])];
+  if (from === to || order[from] === undefined || order[to] === undefined) return;
+  const [name] = order.splice(from, 1);
+  order.splice(to, 0, name!);
+  return fieldEdit(port, "send_locations", order);
+}

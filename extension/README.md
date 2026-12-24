@@ -45,6 +45,18 @@ in delivery order. The first successful delivery completes that port.
 Select a linked card to inspect it or choose **Artifacts** to return.
 Tracing a branch leaves the TOML unchanged.
 
+Under **Edit connections**, drag a Receive Port onto the Receive Location
+or a Work Process, Send Port or Send Port Group onto a Subscription.
+You can also drag from the canvas back to a destination. Changing a
+Subscription affects every Message that matches its filter, regardless
+of which Receive Location you are tracing. The filter stays intact.
+
+Drag a Send Location onto another in the same port to move it to that
+position in the delivery order. With the keyboard, activate a tool or
+Send Location, then activate a highlighted card. Escape cancels the
+selection. Each change edits the open document and supports VS Code
+Undo. Saving and publishing remain separate actions.
+
 Search by name, type or scope. Selecting a card opens its properties and changes
 the toolbox to show the keys offered by the language server. Select a key
 or drop it on the canvas, then review the value and choose **Set**.

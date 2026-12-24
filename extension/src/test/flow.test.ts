@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 const web = "../webview/";
-const { integrationFlow } = await import(web + "flow.js");
+const { integrationFlow, reorder } = await import(web + "flow.js");
 const node = (id: string, kind: string) => ({ id, kind, name: id });
 const source = node("In", "receive-location");
 const direct = node("Direct", "subscription");
 const start = node("Start", "subscription");
-const process = node("Approval", "work-process");
-const group = node("Dispatch", "send-port-group");
+const process = { ...node("Approval", "work-process"), target: true };
+const group = { ...node("Dispatch", "send-port-group"), target: true };
 const member = node("Billing", "send-port");
 const owner = {
   section: ["xmip_applications", "A"],
   routes: {
+    application: "A",
     nodes: [source, direct, start, process, group, member],
     edges: [
       { from: "In", kind: "publishes", to: "Direct" },
@@ -54,4 +55,43 @@ void test("a missing receive port stays unresolved across integrations", () => {
   const draft = integrationFlow(owner, views, refs);
   assert.equal(draft.receivePort(source).name, "Port");
   assert.equal(draft.receivePort(source).link, undefined);
+});
+
+void test("rerouting names one Subscription and only accepts a declared local target", () => {
+  assert.deepEqual(flow.connect(direct, process), {
+    application: {
+      application: "A", edit: { connect: { subscription: "Direct", target: "Approval" } },
+    },
+  });
+  assert.equal(flow.connect(direct, group), undefined);
+  assert.equal(flow.connect(direct, { ...process }), undefined);
+  assert.equal(flow.connect(direct, source), undefined);
+  assert.equal(flow.connect(source, process), undefined);
+});
+
+void test("a Receive Port drop changes only the chosen local Location", () => {
+  const location = { section: [...owner.section, "receive_locations", "In"], name: "In" };
+  const local = { section: [...owner.section, "receive_ports", "Orders"], name: "Orders" };
+  const foreign = { ...local, section: ["xmip_applications", "B", "receive_ports", "Orders"] };
+  const scoped = integrationFlow(owner, [
+    { kind: "receive-location", entries: [location] },
+    { kind: "receive-port", entries: [local, foreign] },
+  ], []);
+  assert.deepEqual(scoped.ports, [local]);
+  assert.deepEqual(scoped.link(source, local), {
+    set: { section: location.section, key: ["receive_port"], value: '"Orders"' },
+  });
+  assert.equal(scoped.link(source, foreign), undefined);
+});
+
+void test("moving a Location preserves other priorities and leaves the snapshot alone", () => {
+  const original = ["A", 'B "quoted"', "C"];
+  const entry = { ...port, delivery_order: original };
+  const { set } = reorder(entry, 0, 2);
+  assert.deepEqual(set.key, ["send_locations"]);
+  assert.deepEqual(set.section, port.section);
+  assert.deepEqual(JSON.parse(set.value), [original[1], "C", "A"]);
+  assert.equal(original[0], "A");
+  assert.equal(reorder(entry, 1, 1), undefined);
+  assert.equal(reorder(entry, 1, 3), undefined);
 });

@@ -78,3 +78,34 @@ button.flow-card:hover {
 .flow-branch .flow-card + .flow-card {
     margin-top: 5px;
 }
+
+.flow-tools {
+    display: grid;
+    gap: 5px;
+    margin-top: 16px;
+}
+.flow-tools h3, .flow-tools p {
+    margin: 0 0 5px;
+}
+.flow-tools button {
+    white-space: normal;
+    text-align: left;
+    overflow-wrap: anywhere;
+    padding: 6px;
+    background: var(--vscode-button-secondaryBackground);
+    color: var(--vscode-button-secondaryForeground);
+}
+.flow-tools button:hover {
+    background: var(--vscode-button-secondaryHoverBackground);
+}
+.flow-tools button, .flow-card[draggable=true] {
+    cursor: grab;
+}
+.flow-picked {
+    outline: 2px solid var(--vscode-focusBorder);
+}
+.flow-ready {
+    outline: 2px dashed var(--vscode-focusBorder);
+    outline-offset: -2px;
+    cursor: pointer;
+}
