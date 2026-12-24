@@ -7,7 +7,7 @@
 .studio > * {
     box-sizing: border-box;
     min-width: 0;
-    max-height: 73vh;
+    max-height: max(45vh, calc(100vh - 90px));
     overflow: auto;
     scrollbar-gutter: stable;
 }
@@ -32,20 +32,57 @@
 #bar h1 {
     flex: 1;
 }
-.tools:not(:empty) {
-    padding: 4px 0 8px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid var(--vscode-panel-border);
+#kinds .palette {
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 5px;
+    margin-bottom: 6px;
+    overflow: hidden;
 }
-.tools button {
+.palette summary {
+    cursor: pointer;
+    padding: 5px 8px;
+    background: var(--vscode-sideBarSectionHeader-background);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.palette .properties summary, .context-name {
     color: var(--vscode-textLink-foreground);
+    padding: 6px;
+    overflow-wrap: anywhere;
+}
+.studio nav button[draggable] {
+    display: grid;
+    grid-template-columns: 14px 1fr;
+    align-items: center;
+    padding: 2px 6px;
+}
+.studio nav button[draggable]::before {
+    content: "⠿";
+    color: var(--vscode-descriptionForeground);
+}
+.palette button.related {
+    color: var(--vscode-textLink-foreground);
+}
+.palette button.link, #board .artifact.compatible {
+    outline: 1px dashed var(--vscode-focusBorder);
+    outline-offset: -2px;
+    background: var(--vscode-list-hoverBackground);
+}
+.palette button small {
+    grid-column: 2;
+    display: block;
+}
+#board .artifact.compatible:hover {
+    outline-style: solid;
+    background: var(--vscode-list-activeSelectionBackground);
+    color: var(--vscode-list-activeSelectionForeground);
 }
 .studio [draggable="true"] {
     cursor: grab;
 }
 #board {
     padding: 12px;
-    min-height: 65vh;
+    min-height: min(65vh, calc(100vh - 90px));
     border: 1px solid var(--vscode-panel-border);
     border-radius: 8px;
     background-image: radial-gradient(var(--vscode-panel-border) 1px, transparent 1px);

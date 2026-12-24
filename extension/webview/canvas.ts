@@ -1,15 +1,13 @@
 // The canvas renders one server snapshot. A gesture prepares a draft.
 // Only an explicit edit changes the shared text document.
 import type { Entry, View } from "./designer.js";
-import { button, byId, edit, host, html } from "./dom.js";
+import { accepts, type Target } from "./context.js";
+import { button, byId, edit, host, html, tell } from "./dom.js";
 import { indicators } from "./verification.js";
 
 const board = byId("board");
 const find = byId("find") as HTMLInputElement;
 const issues = byId("issues");
-const tools = html("section", undefined, "tools");
-byId("kinds").before(tools);
-
 export interface Issue {
   readonly line: number;
   readonly error: boolean;
@@ -33,13 +31,20 @@ export function problems(list: readonly Issue[]): void {
 
 byId("bar").append(button("Open text beside", () => host.postMessage({ type: "text" })));
 
-let dragged: (() => void) | undefined;
+type Use = (target?: Target) => void;
+let dragged: { use: Use; view?: View | undefined } | undefined;
+const cards = new Map<HTMLElement, Target>();
 
-function tool(label: string, use: () => void): HTMLButtonElement {
-  const item = button(label, use);
+export function tool(label: string, use: Use, view?: View): HTMLButtonElement {
+  const item = button(label, () => use());
   item.draggable = true;
   item.addEventListener("dragstart", (event) => {
-    dragged = use;
+    dragged = { use, view };
+    for (const [card, target] of cards) {
+      if (view ? accepts(view, target) : card.getAttribute("aria-pressed") === "true") {
+        card.classList.add("compatible");
+      }
+    }
     event.dataTransfer?.setData("application/x-xmip-tool", "tool");
     board.classList.add("target");
   });
@@ -49,6 +54,7 @@ function tool(label: string, use: () => void): HTMLButtonElement {
 
 function clearDrag(): void {
   dragged = undefined;
+  for (const card of cards.keys()) card.classList.remove("compatible");
   board.classList.remove("target");
 }
 
@@ -57,17 +63,32 @@ board.addEventListener("dragover", (event) => {
 });
 board.addEventListener("drop", (event) => {
   event.preventDefault();
-  const use = dragged;
+  const action = dragged;
+  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(".artifact");
+  const target = card && cards.get(card);
+  const invalid = card && !card.classList.contains("compatible");
   clearDrag();
-  use?.();
+  if (!action) return;
+  if (invalid) {
+    tell("Drop on a highlighted artifact or an empty part of the canvas.", true);
+    return;
+  }
+  action.use(target ?? undefined);
 });
 
-export function artifactTool(label: string, choose: () => void): HTMLButtonElement {
-  return tool(label, () => {
-    choose();
-    const input = byId("view").querySelector("input");
+export function artifactTool(label: string, choose: Use, view?: View): HTMLButtonElement {
+  const item = tool(label, (target) => {
+    choose(target);
+    const input = byId("view").querySelector<HTMLInputElement>("input:not([type=hidden])");
     input?.focus();
-  });
+  }, view);
+  item.title = "Drag onto the canvas or a highlighted artifact, or click to add";
+  return item;
+}
+
+// The open file owns the settings. Only its artifacts belong on the board.
+export function artifactViews(views: readonly View[]): View[] {
+  return views.filter((view) => view.kind !== "cluster");
 }
 
 export function canvas(
@@ -77,25 +98,11 @@ export function canvas(
   open: (view: View, entry?: Entry) => void,
 ): void {
   clearDrag();
-  tools.replaceChildren();
-  const offers = selected?.offered ?? [];
-  if (offers.length > 0) {
-    tools.append(html("h3", selected?.name));
-    for (const offer of offers) {
-      const field = tool(offer.key + (offer.required ? " *" : ""), () => {
-        const key = byId("field-key") as HTMLInputElement;
-        key.value = offer.key;
-        key.dispatchEvent(new Event("input"));
-        byId("field-value").focus();
-      });
-      field.title = offer.meaning ?? offer.kind;
-      tools.append(field);
-    }
-  }
   const draw = (): void => {
     const query = find.value.trim().toLowerCase();
+    cards.clear();
     board.replaceChildren();
-    const hint = html("p", "Drag a tool here or select it to edit its properties.", "hint");
+    const hint = html("p", "Drag a tool here or onto a highlighted card. Click a card for related tools.", "hint");
     board.append(hint);
     let count = 0;
     for (const view of views) {
@@ -109,6 +116,7 @@ export function canvas(
       group.append(heading);
       for (const entry of entries) {
         const card = button(entry.name, () => open(view, entry));
+        cards.set(card, { view, entry });
         card.className = "artifact";
         card.setAttribute("aria-pressed", String(entry === selected));
         card.title = entry.section.join(".");

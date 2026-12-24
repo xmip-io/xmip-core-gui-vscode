@@ -58,6 +58,31 @@ Object.assign(globalThis, {
 const web = "../webview/";
 const canvas = await import(web + "canvas.js");
 const routes = await import(web + "routeTools.js");
+const settingsView = { kind: "cluster", entries: Array(9) };
+const nodes = { kind: "node" };
+const artifacts = canvas.artifactViews([settingsView, nodes]);
+if (artifacts.length !== 1 || artifacts[0] !== nodes) {
+  throw new Error("The open file is not an artifact in its own toolbox or canvas");
+}
+const { groups } = await import(web + "toolboxes.js");
+const { accepts, placement } = await import(web + "context.js");
+if (Object.keys(groups).join() !== "Receive,Process,Send,Parties") {
+  throw new Error("Missing contextual palettes");
+}
+const receiving = {
+  view: { kind: "receive-port" },
+  entry: { section: ["xmip_applications", "A", "receive_ports", "In"] },
+};
+const sending = { ...receiving, view: { kind: "send-port" } };
+const location = { kind: "receive-location", places: [] };
+if (!accepts(location, receiving) || accepts(location, sending)) {
+  throw new Error("Location offered to the wrong port");
+}
+const transform = { kind: "transformation", places: [
+  { section: ["xmip_applications", "B", "transformations"] },
+  { section: ["xmip_applications", "A", "transformations"] },
+] };
+if (placement(transform, receiving) !== 1) throw new Error("Wrong design section");
 let chosen = 0;
 const item: ElementStub = canvas.artifactTool("Port", () => {
   chosen += 1;

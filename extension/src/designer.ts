@@ -35,8 +35,8 @@ const clusterPage: Page = {
   body: `<header id="bar"><h1 id="title">Xmip cluster</h1></header>
 <p id="said" role="status"></p>
 <main class="studio">
-  <nav aria-label="Toolbox">
-    <h2>Toolbox</h2>
+  <nav aria-label="Toolboxes">
+    <h2>Toolboxes</h2>
     <input id="find" type="search" placeholder="Find an artifact" aria-label="Find an artifact">
     <ul id="kinds"></ul>
   </nav>

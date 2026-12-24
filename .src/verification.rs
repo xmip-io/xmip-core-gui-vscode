@@ -107,6 +107,25 @@ fn conforms(probe: &Value, request: &Value) -> bool {
         && probe["provider"] == request["provider"]
 }
 
+// VS Code lowercases Windows drive letters. Keep every other character
+// exact, including the case of names in case-sensitive directories.
+fn design_key(path: &str) -> (Option<u8>, &str) {
+    if cfg!(windows)
+        && let [drive, b':', b'\\' | b'/', ..] = path.as_bytes()
+        && drive.is_ascii_alphabetic()
+    {
+        return (Some(drive.to_ascii_uppercase()), &path[1..]);
+    }
+    (None, path)
+}
+
+#[test]
+fn only_windows_drive_case_is_ignored() {
+    assert_eq!(design_key("D:/A") == design_key("d:/A"), cfg!(windows));
+    assert_ne!(design_key("D:/A"), design_key("D:/a"));
+    assert_ne!(design_key("D:/A"), design_key("E:/A"));
+}
+
 // Approval belongs to a machine-local profile. The design can select a rule,
 // never supply the path to a library, CLI or publication.
 fn plan(profile: &Value, request: &Value, design: &Value) -> Option<Value> {
@@ -118,7 +137,7 @@ fn plan(profile: &Value, request: &Value, design: &Value) -> Option<Value> {
         return None;
     }
     let mut matching = profile["checks"].as_array()?.iter().filter(|rule| {
-        rule["design"] == request["file"]
+        rule["design"].as_str().map(design_key) == request["file"].as_str().map(design_key)
             && rule["cluster"] == cluster
             && rule["kind"] == resource["names"]
             && rule["name"] == resource["name"]

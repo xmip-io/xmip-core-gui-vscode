@@ -19,6 +19,7 @@ export function addForm(parent: HTMLElement, view: View): void {
   name.setAttribute("aria-label", name.placeholder);
   const where = html("select");
   where.setAttribute("aria-label", "Design in");
+  where.setAttribute("data-destination", "");
   for (const place of view.places) {
     where.append(new Option(place.scope + " · " + place.section.join(".")));
   }

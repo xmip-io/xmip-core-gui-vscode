@@ -79,8 +79,13 @@ export function liveCheck(client: () => LanguageClient | undefined, invoke = run
       plan.publication && isAbsolute(plan.publication) && plan.node && !plan.node.startsWith("-")
     ) {
       operation = "report";
-      const saved = async () =>
-        !document.isDirty && (await readFile(file, "utf8")).replace(/^\uFEFF/, "") === text;
+      // VS Code presents mixed CRLF and LF as one document line ending.
+      const lines = (value: string) => value.replace(/\r\n/g, "\n");
+      const saved = async () => {
+        if (document.isDirty) return false;
+        const disk = (await readFile(file, "utf8")).replace(/^\uFEFF/, "");
+        return disk === text || lines(disk) === lines(text);
+      };
       if (!await saved() || !current()) {
         return pending("Save this revision before checking deployed resources.");
       }

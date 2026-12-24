@@ -74,11 +74,16 @@ void test("only explicit checks in trusted designs launch the configured program
       publication,
       "--toml",
     ]);
+    doc.getText = () => "saved\nline\n";
+    await writeFile(file, "\uFEFFsaved\nline\r\n");
+    assert.equal((await check(document, resource)).passed, true);
+    doc.getText = () => "saved";
+    await writeFile(file, "saved");
     answer = "unconfirmed";
     assert.equal((await check(document, resource)).passed, false);
     await writeFile(file, "changed");
     assert.equal((await check(document, resource)).passed, false);
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 4);
   } finally {
     workspace.isTrusted = true;
     settings.clear();

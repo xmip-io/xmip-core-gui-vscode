@@ -8,7 +8,9 @@
 // edit does to the text are all xmip-lsp's, and the TOML is only ever
 // written there.
 
-import { artifactTool, canvas, identities, type Identity, type Issue, problems } from "./canvas.js";
+import { artifactViews, canvas, identities, type Identity, type Issue, problems } from "./canvas.js";
+import { toolboxes } from "./toolboxes.js";
+import { locationForm, placement, portTool, type Target } from "./context.js";
 import { type Declarations, declare } from "./declarations.js";
 import { button, byId, drawing, edit, host, html, tell } from "./dom.js";
 import { addForm, created } from "./draft.js";
@@ -117,36 +119,44 @@ function choose(nextKind: string, nextEntry: string | undefined): void {
 
 // -- The navigation: every kind, and its entries ----------------------------
 
-function drawKinds(): void {
-  kinds.replaceChildren();
-  for (const view of views?.views ?? []) {
-    const item = html("li", undefined, view.kind === kind ? "chosen" : undefined);
-    const label = `${view.title} (${view.entries.length})`;
-    const open = artifactTool(label, () => {
-      choose(view.kind, undefined);
-    });
-    open.className = "kind";
-    item.append(open);
-    if (view.kind === kind && view.entries.length > 0) {
-      const list = html("ul");
-      for (const listed of view.entries) {
-        const here = path(listed.section) === entry;
-        const line = html("li", undefined, here ? "chosen" : undefined);
-        const name = listed.scope === "" ? listed.name : `${listed.name} · ${listed.scope}`;
-        line.append(button(name, () => {
-          choose(view.kind, path(listed.section));
-        }));
-        list.append(line);
-      }
-      item.append(list);
-    }
-    kinds.append(item);
+const settings = html("select");
+settings.title = "Settings for the open file";
+settings.setAttribute("aria-label", "Settings");
+settings.addEventListener("change", () => choose("cluster", settings.value || undefined));
+byId("bar").append(settings);
+
+function addArtifact(view: View, target?: Target): void {
+  if (target && portTool(target) === view.kind) {
+    const selectPort = () => choose(target.view.kind, path(target.entry.section));
+    selectPort();
+    locationForm(view, target.entry, selectPort);
+    return;
   }
+  choose(view.kind, undefined);
+  if (target) {
+    const where = shown.querySelector<HTMLSelectElement>("select[data-destination]");
+    if (where) {
+      where.selectedIndex = placement(view, target);
+      where.dispatchEvent(new Event("change"));
+    }
+  }
+}
+
+function drawKinds(artifacts: readonly View[]): void {
+  const sections = views?.views.find((view) => view.kind === "cluster")?.entries ?? [];
+  settings.hidden = sections.length === 0;
+  settings.replaceChildren(new Option("Settings", ""));
+  for (const section of sections) {
+    settings.append(new Option(section.name, path(section.section)));
+  }
+  settings.value = kind === "cluster" ? entry ?? "" : "";
+  toolboxes(kinds, artifacts, chosenView(), chosenEntry(), addArtifact, draw);
 }
 
 // -- A kind: what it is, and where a new entry goes -------------------------
 
 function drawKind(view: View): void {
+  if (view.kind === "cluster") return;
   shown.append(html("h2", view.title));
   if (view.note !== undefined) {
     shown.append(html("p", view.note, "hint"));
@@ -290,11 +300,13 @@ function drawElement(chosen: Entry, list: Offered): void {
     edit({ "add-element": { section: chosen.section, key: [list.key], values } });
   });
   row.append(add);
+  row.dataset["field"] = list.key;
   shown.append(html("h3", `Add to ${list.key}`), row);
 }
 
 function draw(): void {
-  drawKinds();
+  const artifacts = artifactViews(views?.views ?? []);
+  drawKinds(artifacts);
   clearVisible();
   shown.replaceChildren();
   const view = chosenView();
@@ -302,13 +314,14 @@ function draw(): void {
     return;
   }
   const chosen = chosenEntry();
-  canvas(views?.views ?? [], view, chosen, (next, artifact) => {
+  canvas(artifacts, view, chosen, (next, artifact) => {
     choose(next.kind, artifact === undefined ? undefined : path(artifact.section));
   });
   if (chosen === undefined) {
     drawKind(view);
   } else {
     drawEntry(view, chosen);
+    kinds.parentElement?.scrollTo(0, 0);
   }
 }
 
