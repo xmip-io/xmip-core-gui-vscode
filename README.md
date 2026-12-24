@@ -106,6 +106,10 @@ Operations Web's, the same the desktop GUI shows.
 
 ## A Location's settings
 
+Hover over a Send Location address with an explicit destination port to see
+which port the Permission, Firewall & Proxy report uses. The hover reads
+the document locally and never contacts the destination.
+
 In a Receive or Send Location — a node's own or a bound one — the editor
 completes what a Location may name and write, and explains it on hover, from
 what each technology declares (ADR-0064, amendment 2026-09-26): on

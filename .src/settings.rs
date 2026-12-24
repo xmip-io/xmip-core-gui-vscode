@@ -71,6 +71,15 @@ pub(crate) fn answer(
     };
     let line = usize::try_from(line).unwrap_or(usize::MAX);
     let character = usize::try_from(character).unwrap_or(usize::MAX);
+    if method == HOVER
+        && let Some(port) = destination_port(text, line)
+    {
+        let value = format!(
+            "Configured destination port {port}. The Permission, Firewall & Proxy \
+            report uses this port before the protocol default. No connection has been tested."
+        );
+        return Ok(json!({"contents": {"kind": "plaintext", "value": value}}));
+    }
     let Some(place) = place(text, line, character) else {
         return Ok(quiet(method).unwrap_or_default());
     };
@@ -249,6 +258,23 @@ pub(crate) fn place(text: &str, line: usize, character: usize) -> Option<Place<'
     })
 }
 
+/// Read only the explicit port. Never echo the URI or its user information.
+fn destination_port(text: &str, line: usize) -> Option<u16> {
+    let mut lines = text.lines();
+    let mut table = "";
+    for previous in lines.by_ref().take(line) {
+        if previous.trim_start().starts_with('[') {
+            table = previous.trim().trim_matches(['[', ']']).trim();
+        }
+    }
+    if !LOCATIONS.contains(&(own(table), "send")) {
+        return None;
+    }
+    let address = value_of(lines.next()?, "address")?;
+    let target = net::Target::parse(address.trim_matches('\'')).ok()?;
+    target.host_and_port().ok()?.1
+}
+
 /// The string `key = "…"` holds on `line`, where it is that key's line.
 fn value_of<'l>(line: &'l str, key: &str) -> Option<&'l str> {
     let (name, value) = line.split_once('=')?;
@@ -399,6 +425,18 @@ pub(crate) fn hover(catalogue: &Value, place: &Place<'_>, line: &str) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_send_address_with_an_explicit_port_offers_probe_guidance() {
+        let text = "[[applications.send_ports]]\naddress = \"sftp://user@[::1]:2222/out\"";
+        assert_eq!(destination_port(text, 1), Some(2222));
+        assert_eq!(destination_port(&text.replace(":2222", ""), 1), None);
+        assert_eq!(
+            destination_port(&text.replace("send_ports", "receive_locations"), 1),
+            None
+        );
+        assert_eq!(destination_port(text, usize::MAX), None);
+    }
 
     fn catalogue() -> Value {
         json!({"technologies": [
