@@ -9,19 +9,26 @@
 // written there.
 
 import {
-  artifactViews, canvas, cards, clearCanvas, identities, type Identity, type Issue, problems,
+  artifactViews,
+  canvas,
+  cards,
+  clearCanvas,
+  identities,
+  type Identity,
+  type Issue,
+  problems,
 } from "./canvas.js";
-import { toolboxes } from "./toolboxes.js";
 import { locationForm, placement, portTool, type Target } from "./context.js";
-import { integrations } from "./flow.js";
-import { createdSubscription, readFilter } from "./subscription.js";
-import { flowCanvas } from "./flowCanvas.js";
 import { type Declarations, declare, drawElement, type Offered } from "./declarations.js";
 import { button, byId, drawing, edit, host, html, tell } from "./dom.js";
 import { addForm, created } from "./draft.js";
 import type { Part } from "./filter.js";
-import { forgetTyped, keep, keptInput, keptText } from "./kept.js";
+import { integrations } from "./flow.js";
+import { flowCanvas } from "./flowCanvas.js";
+import { forgetTyped, keep, keptInput, keptText, keptValue } from "./kept.js";
 import { filterStructureAnswered, filterTextAnswered, type Routes, showRoutes } from "./routes.js";
+import { createdSubscription, readFilter } from "./subscription.js";
+import { toolboxes } from "./toolboxes.js";
 
 import {
   checked,
@@ -125,6 +132,7 @@ const toggle = button("Integration flow", () => {
 });
 function mode(enabled: boolean): void {
   tracing = enabled;
+  keep("port", undefined);
   keep("mode", enabled ? "flow" : undefined);
 }
 byId("bar").append(toggle);
@@ -184,7 +192,17 @@ function drawField(chosen: Entry, field: Field): HTMLTableRowElement {
   const value = html("input");
   value.value = field.value;
   value.spellcheck = false;
+  const naming = field.key.length === 1 && field.key[0] === "name";
+  if (naming && tracing) value.value = chosen.name;
   const set = (): void => {
+    if (naming && tracing) {
+      const name = value.value.trim();
+      if (!name) return tell("Enter a name.", true);
+      const section = chosen.section;
+      const selection = keptValue<{ owner: string[] }>("port");
+      if (selection) keep("port", { ...selection, section: [...section.slice(0, -1), name] });
+      return edit({ rename: { section, name } });
+    }
     edit({ set: { section: chosen.section, key: field.key, value: value.value } });
   };
   value.addEventListener("keydown", (event) => {
@@ -204,12 +222,13 @@ function drawField(chosen: Entry, field: Field): HTMLTableRowElement {
       edit({ remove: { section: chosen.section, key: field.key } });
     }),
   );
+  if (naming && tracing) acts.lastElementChild?.remove();
   const line = html("tr");
   line.append(name, written, html("td", field.kind, "hint"), acts);
   return line;
 }
 
-function drawEntry(view: View, chosen: Entry): void {
+function drawEntry(view: View, chosen: Entry, shown: HTMLElement): void {
   shown.append(html("h2", `${view.title} ${chosen.name}`));
   shown.append(html("p", `[${chosen.section.join(".")}] · ${chosen.scope}`, "hint"));
   for (const problem of chosen.problems ?? []) {
@@ -297,10 +316,14 @@ function draw(): void {
   byId("find").hidden = tracing;
   if (tracing) {
     clearCanvas();
-    toolboxes(kinds, artifacts, undefined, undefined, addArtifact, draw);
     flowCanvas(byId("board"), shown, owners, artifacts, views?.references ?? [], preferred, {
       open: (next, artifact) => choose(next.kind, path(artifact.section)),
       drops: cards,
+      properties: drawEntry,
+      tools: (create) =>
+        toolboxes(kinds, artifacts, undefined, undefined, (tool, target) => {
+          if (!create(tool, target)) addArtifact(tool, target);
+        }, draw),
     });
     preferred = undefined;
     return;
@@ -311,7 +334,7 @@ function draw(): void {
   if (chosen === undefined) {
     drawKind(view);
   } else {
-    drawEntry(view, chosen);
+    drawEntry(view, chosen, shown);
     kinds.parentElement?.scrollTo(0, 0);
   }
 }

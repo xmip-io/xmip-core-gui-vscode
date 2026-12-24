@@ -45,6 +45,22 @@ in delivery order. The first successful delivery completes that port.
 Select a linked card to inspect it or choose **Artifacts** to return.
 Tracing a branch leaves the TOML unchanged.
 
+Use **+ Receive Port**, **+ Receive Location**, **+ Send Port** and
+**+ Send Location** above the flow, or drag a Location tool onto a Port.
+A Receive Location can wait for its Port. A Send Location reference
+belongs to the selected Send Port. The first explicit reference replaces
+the implicit Location named after the Port. Further references append
+to the delivery order.
+
+Click a Port or Receive Location card, or use **Edit Port or Location…**
+to reach entries outside the traced branch. Change a field with **Set**.
+Use the name row to rename an artifact and update its resolved references.
+An incomplete integration remains editable when its routes cannot be drawn.
+
+Under a Send Location, **Edit Location** changes the reference on that
+Port only. Choose a binding scope explicitly to create or edit the actual
+transport settings. Updating a reference leaves existing bindings intact.
+
 Select **New Subscription** on the flow canvas, enter a unique ID and
 choose a Work Process, Send Port or Send Port Group. Build the filter with
 conditions, nested And/Or groups and Not. An empty And group matches every

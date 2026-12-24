@@ -98,7 +98,7 @@ button.flow-card:hover {
 .flow-tools button:hover {
     background: var(--vscode-button-secondaryHoverBackground);
 }
-.flow-tools button, .flow-card[draggable=true] {
+.flow-tools button, .flow-card[draggable="true"] {
     cursor: grab;
 }
 .flow-picked {
@@ -142,4 +142,35 @@ button.flow-card:hover {
 }
 .subscription-editor h3 {
     margin-top: 0;
+}
+
+.port-tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    margin-bottom: 10px;
+}
+.port-tools select, .port-editor :is(input, select) {
+    max-width: 100%;
+    min-width: 0;
+}
+.port-editor {
+    text-align: left;
+    padding: 12px;
+    margin-bottom: 12px;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-focusBorder);
+    border-radius: 6px;
+    overflow: auto;
+}
+.port-editor > button:first-child {
+    float: right;
+}
+.port-editor .fields input {
+    width: 100%;
+    box-sizing: border-box;
+}
+.port-editor > :is(button, input, select), .flow-branch > button:not(.flow-card) {
+    margin: 4px 2px;
 }

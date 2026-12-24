@@ -14,7 +14,9 @@ export interface Selection {
 }
 
 export function integrations(views: readonly View[]): Entry[] {
-  return views.find((v) => v.kind === "route")?.entries.filter((e) => e.routes) ?? [];
+  return views.find((v) => v.kind === "route")?.entries.filter(
+    (e) => e.routes || e.section[0] === "xmip_applications",
+  ) ?? [];
 }
 
 export function integrationFlow(
@@ -43,8 +45,8 @@ export function integrationFlow(
   const paths = new Map<string, Target>();
   const entries = new Map<string, Target>();
   const local = (section: readonly string[]) =>
-    section.length === owner.section.length + 2 &&
-    owner.section.every((part, i) => section[i] === part);
+    section.length === owner.section.length + 2
+    && owner.section.every((part, i) => section[i] === part);
   for (const view of views) {
     for (const entry of view.entries) {
       if (!local(entry.section)) continue;
@@ -102,8 +104,19 @@ export function integrationFlow(
     return fieldEdit(location.entry, "receive_port", port.name);
   }
   return {
-    sources, subscriptions, target, uses, receivePort, destination, members, offered, trace,
-    ports, destinations, connect, link,
+    sources,
+    subscriptions,
+    target,
+    uses,
+    receivePort,
+    destination,
+    members,
+    offered,
+    trace,
+    ports,
+    destinations,
+    connect,
+    link,
   };
 }
 
@@ -123,4 +136,16 @@ export function reorder(port: Entry, from: number, to: number) {
   const [name] = order.splice(from, 1);
   order.splice(to, 0, name!);
   return fieldEdit(port, "send_locations", order);
+}
+
+// An implicit Location named after the Port has no list element to edit.
+// For explicit lists let the server preserve the other elements and comments.
+export function locationReference(port: Entry, name: string, next: string) {
+  const order = port.delivery_order ?? [];
+  const index = order.indexOf(name);
+  if (!next.trim() || order.includes(next) || index < 0) return;
+  const key = "send_locations";
+  const list = port.fields.find((f) => f.key.length === 1 && f.key[0] === key);
+  if (!list || /^\[\s*\]$/.test(list.value)) return fieldEdit(port, key, [next]);
+  return { refer: { section: port.section, key: [key], index, name: next } };
 }
