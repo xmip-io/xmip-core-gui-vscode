@@ -1,0 +1,194 @@
+/* One cluster document, with a toolbox, a flexible board and an inspector. */
+.studio {
+    display: grid;
+    grid-template-columns: minmax(150px, 18%) minmax(250px, 1fr) minmax(280px, 34%);
+    gap: 12px;
+}
+.studio > * {
+    box-sizing: border-box;
+    min-width: 0;
+    max-height: 73vh;
+    overflow: auto;
+    scrollbar-gutter: stable;
+}
+.studio h2, .studio h3 {
+    font-size: 1em;
+    margin: 8px 0;
+}
+.studio nav button, #issues button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 6px 8px;
+}
+.studio :focus-visible, #issues :focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+#find {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 8px;
+}
+#bar h1 {
+    flex: 1;
+}
+.tools:not(:empty) {
+    padding: 4px 0 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+.tools button {
+    color: var(--vscode-textLink-foreground);
+}
+.studio [draggable="true"] {
+    cursor: grab;
+}
+#board {
+    padding: 12px;
+    min-height: 65vh;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 8px;
+    background-image: radial-gradient(var(--vscode-panel-border) 1px, transparent 1px);
+    background-size: 16px 16px;
+}
+#board.target {
+    outline: 2px dashed var(--vscode-focusBorder);
+    outline-offset: -4px;
+}
+#board .hint {
+    margin: 0 0 12px;
+}
+.lane {
+    margin-bottom: 12px;
+    display: grid;
+    gap: 6px;
+    grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+}
+.lane-title {
+    grid-column: 1 / -1;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-textLink-foreground);
+    text-align: left;
+    font-weight: 600;
+    padding: 4px 0;
+}
+.artifact {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    gap: 4px;
+    overflow-wrap: anywhere;
+    padding: 10px;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 7px;
+    background: var(--vscode-editorWidget-background);
+    color: var(--vscode-foreground);
+}
+.artifact small {
+    opacity: 0.8;
+}
+.artifact:hover, .lane-title:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+.artifact[aria-pressed="true"] {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-list-activeSelectionBackground);
+    color: var(--vscode-list-activeSelectionForeground);
+}
+.studio #view {
+    overflow-wrap: anywhere;
+}
+.studio .fields input {
+    min-width: 7em;
+    max-width: 12em;
+}
+.studio fieldset {
+    border: 1px solid var(--vscode-panel-border);
+}
+.studio fieldset > * {
+    margin: 3px;
+}
+.studio .warning, #issues .warning {
+    color: var(--vscode-editorWarning-foreground);
+}
+#issues {
+    max-height: 16vh;
+    overflow: auto;
+    margin-top: 10px;
+}
+#issues button {
+    display: block;
+    background: transparent;
+    text-align: left;
+}
+#issues button:hover {
+    text-decoration: underline;
+}
+#issues .error {
+    color: var(--vscode-errorForeground);
+}
+@media (max-width: 900px) {
+    .studio {
+        grid-template-columns: minmax(138px, 28%) 1fr;
+    }
+    .studio nav {
+        grid-row: span 2;
+    }
+    #board, .studio #view {
+        min-height: 0;
+        max-height: 38vh;
+    }
+}
+@media (max-width: 500px) {
+    .studio {
+        display: block;
+    }
+    .studio nav {
+        max-height: 22vh;
+    }
+}
+
+#board .drawing {
+    flex-wrap: wrap;
+}
+#board #side {
+    min-width: 0;
+}
+#board .routes {
+    overflow: auto;
+}
+
+#view .resource-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px;
+    background: transparent;
+    color: var(--vscode-foreground);
+    overflow-wrap: anywhere;
+}
+#view .resource-check:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+.resource-mark {
+    display: inline-grid;
+    place-items: center;
+    border-radius: 50%;
+    border: 1px solid var(--vscode-foreground);
+    width: 1.5em;
+    height: 1.5em;
+    flex-shrink: 0;
+    font: bold 12px/1 var(--vscode-font-family);
+    background: #000;
+    color: white;
+}
+.resource-mark.actual {
+    background: #15723e;
+}
+.resource-mark.mockup {
+    background: #80502e;
+}
+#view small[role="status"]:not(:empty) {
+    display: block;
+    overflow-wrap: anywhere;
+}

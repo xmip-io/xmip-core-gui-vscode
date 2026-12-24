@@ -2,7 +2,7 @@
   "name": "xmip",
   "displayName": "Xmip",
   "version": "0.1.0",
-  "description": "Validates a cluster's cluster.xmip, its Xmip Applications among its sections, or a Xmip node configuration through the runtime itself, as you edit it; suggests every key and value, looks up definitions and references, creates, renames and deletes entries and fixes what the runtime reports; designs cluster.xmip view by view; draws a Work Process in BPMN 2.0 and compiles it into its unit; and opens the Operations Web, to see what a change does.",
+  "description": "Validates a cluster's cluster.xmip, its Xmip Applications among its sections, or a Xmip node configuration through the runtime itself, as you edit it; suggests every key and value, looks up definitions and references, creates, renames and deletes entries and fixes what the runtime reports; edits a cluster on one canvas with contextual tools; draws a Work Process in BPMN 2.0 and compiles it into its unit; and opens the Operations Web, to see what a change does.",
   "categories": [
     "Linters",
     "Visualization"
@@ -22,7 +22,15 @@
     "test": "node --test \"out/test/**/*.test.js\""
   },
   "contributes": {
+    "mcpServerDefinitionProviders": [
+      { "id": "xmip.tools", "label": "Xmip" }
+    ],
     "commands": [
+      {
+        "command": "xmip.preprocess",
+        "title": "Apply Environment Values for Review…",
+        "category": "Xmip"
+      },
       {
         "command": "xmip.exportIntegration",
         "title": "Export Integration with Dependencies…",
@@ -71,6 +79,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "xmip.preprocess",
+          "when": "resourceExtname == .xmip"
+        },
         {
           "command": "xmip.exportIntegration",
           "when": "resourceExtname == .xmip"
@@ -167,6 +179,12 @@
     "configuration": {
       "title": "Xmip",
       "properties": {
+        "xmip.mcp.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the local Xmip CLI for read-only MCP tools in text and designer mode. Empty disables discovery. Tools read saved files or live nodes."
+        },
         "xmip.server.path": {
           "type": "string",
           "default": "xmip-lsp",
@@ -215,6 +233,7 @@
       "supported": "limited",
       "description": "In Restricted Mode the server and the runtime library are only those this computer's settings name, never a workspace's.",
       "restrictedConfigurations": [
+        "xmip.mcp.path",
         "xmip.server.path",
         "xmip.runtime.library"
       ]

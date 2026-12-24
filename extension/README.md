@@ -10,18 +10,66 @@ installed TOML extension gives.
 `.firewall` and `.proxy` documents also contain TOML. They have their own language
 identities and use the same installed TOML grammar and editing configuration.
 They open as text and are not submitted to the cluster validator or designer.
-The FFPD canvas and dedicated visual editors remain development work.
+The cluster canvas works on `.xmip` documents.
 
 A `.xmip` file opens in the **Xmip cluster designer** by default. Use VS Code's
 **Reopen Editor With... → Text Editor** to edit its TOML directly, or
-**Xmip: Open in the cluster designer** to return. The designer is titled by
-the short name the file declares, with a tooltip
-saying the rest: a view per
-artifact — Cluster, Node, Party, Module, Receive Port, Receive Location,
-Send Port, Send Location, Send Port Group, Prepare, Promote, Demote, Route,
-Transformation, Work Process — chosen by kind, then entry, each entry's
-values edited in place and what may be set on it offered, every key with
-what it means as its tooltip.
+**Xmip: Open in the cluster designer** to return. The canvas takes its name from the selected file.
+
+Choose an artifact in the toolbox or drag it to the canvas. Search by
+name, type or scope. Selecting a card opens its properties and changes
+the toolbox to show the keys offered by the language server. Select a key
+or drop it on the canvas, then review the value and choose **Set**.
+For a Party identity you can switch from Incoming to Both in place.
+Only the Secret reference belongs in the file.
+
+Start with a Port, Location, Transformation or Work Process. Select an
+existing destination or choose **New design section** where offered.
+An incomplete design is still ordinary TOML. Save it and commit it with
+Git whenever useful. No separate draft section or file is required.
+Machine provisioning and signed slice delivery are independent of Save.
+An unresolved design can be edited again while validation reports errors.
+
+Choose **Xmip: Apply Environment Values for Review…** with an open
+design and select a TOML file containing a `[variables]` table. The
+command resolves inline `{ variable = "name" }` references into a new
+`.xmip` file and opens a comparison. It never publishes the candidate.
+The source and the number of nodes stay unchanged.
+
+### Checking a resource
+
+Select the symbol beside a resource reference to run its registered check
+in a trusted workspace. A black ellipsis means **Verified later**. A green
+tick means **Verified** against the actual resource. A brown M means
+**Verified with mockup**. Hover or focus the symbol for its label. Each
+member of a list has its own check. Editing the document clears the results.
+These indicators never authorize publication or change the TOML.
+
+The extension exports `registerResourceCheck(kind, check)` for a Report or
+module adapter. Use the exact `names` from the language server reference
+(for example, `Module`). The asynchronous callback receives the open document
+and the reference's holder, key, optional index, name and kind (`names`).
+Return `{ passed: true, against: "actual" }` or
+`{ passed: true, against: "mockup" }` only after a successful check of
+that specific resource in the current revision. Dispose the registration
+when the adapter stops. Without a registered check, the status stays pending.
+No adapter is loaded from the cluster file.
+
+Use **Open text beside** to inspect the same unsaved document. Select a
+warning or error to jump to the reported line. Each applied edit goes
+through VS Code's normal Undo history. An edit from a stale canvas is
+refused when the document has changed.
+
+For read-only MCP tools in either mode, set `xmip.mcp.path` on this machine
+to the absolute path of the Xmip CLI. In a trusted workspace VS Code can
+then start `xmip mcp` over standard input and output. Leave the setting
+empty to disable discovery. LSP sees unsaved edits. MCP tools that take
+a file path see the saved file. No document text goes to MCP automatically.
+
+In a Route, drag a Subscription from the toolbar to an eligible target,
+or select the Subscription and then select the target. **All artifacts**
+returns to the overview.
+
 A Route is a Xmip Application held in the file: its routes drawn, and a
 Subscription's filter edited as rows of property, operator and value in And
 and Or groups, with its one line of Xmip's expression language shown as

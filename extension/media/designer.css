@@ -1,3 +1,5 @@
+@import "./canvas.css";
+
 /* The cluster designer's page (ADR-0064, amendment 2026-10-03), in the
    editor's own theme: every color is one VS Code gives the webview, so the
    designer is light, dark or high contrast as the editor is. */

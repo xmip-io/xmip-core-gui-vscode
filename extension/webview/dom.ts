@@ -94,7 +94,16 @@ export function tell(sentence: string, refused = false): void {
   said.className = refused ? "refused" : "";
 }
 
+let version: number | undefined;
+
+let designing = false;
+
+export function drawing(revision: number, enabled: boolean): void {
+  designing = enabled;
+  version = revision;
+}
+
 /** An edit to the document, made by the server. */
 export function edit(change: object): void {
-  host.postMessage({ type: "edit", edit: change });
+  host.postMessage({ type: "edit", edit: designing ? { design: change } : change, version });
 }

@@ -14,9 +14,11 @@ import {
   commandsRegistered,
   editorsRegistered,
   executed,
+  lm,
   messages,
   scripted,
   settings,
+  workspace,
 } from "./vscode.js";
 
 const { activate, deactivate } = await import("../extension.js");
@@ -41,6 +43,7 @@ void test("activation registers the command and starts the server from the setti
     const name of [
       "xmip.validate",
       "xmip.openDesigner",
+      "xmip.preprocess",
       "xmip.exportIntegration",
       "xmip.importIntegration",
       "xmip.exportBindings",
@@ -138,4 +141,17 @@ void test("Open Operations names the setting without an address and opens one", 
   settings.set("operations.url", "https://127.0.0.1:5087");
   await open();
   assert.deepEqual(executed.at(-1), ["simpleBrowser.show", "https://127.0.0.1:5087"]);
+});
+
+void test("MCP is opt-in and uses the trusted CLI in either editor", () => {
+  assert.deepEqual(lm.definitions(), []);
+  settings.set("mcp.path", "relative/path");
+  assert.deepEqual(lm.definitions(), []);
+  settings.set("mcp.path", "/tools/xmip");
+  assert.equal(lm.definitions()[0]?.command, "/tools/xmip");
+  assert.deepEqual(lm.definitions()[0]?.args, ["mcp"]);
+  workspace.isTrusted = false;
+  assert.deepEqual(lm.definitions(), []);
+  workspace.isTrusted = true;
+  settings.delete("mcp.path");
 });

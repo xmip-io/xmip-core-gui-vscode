@@ -11,6 +11,7 @@ import { type Declarations, declare } from "./declarations.js";
 import { button, edit as editFile, host, html, keyed, svg, tell } from "./dom.js";
 import { type Editing, everything, type Part, part } from "./filter.js";
 import { forgetInput, keep, keptInput, keptValue } from "./kept.js";
+import * as routeTools from "./routeTools.js";
 
 interface RouteNode {
   readonly id: string;
@@ -118,6 +119,7 @@ export function showRoutes(container: HTMLElement, shown: Routes): void {
   container.replaceChildren(bar, drawing);
 
   drawBar(bar, shown);
+  routeTools.subscriptions(bar, shown, select);
   tell(shown.problems.join(" · "), shown.problems.length > 0);
   draw();
   asText();
@@ -261,6 +263,11 @@ function box(drawn: RouteNode): SVGElement {
     clicked(drawn);
   };
   group.addEventListener("click", act);
+  if (drawn.target) {
+    routeTools.destination(group, (subscription) => {
+      edit({ connect: { subscription, target: drawn.id } });
+    });
+  }
   keyed(group, act);
   return group;
 }

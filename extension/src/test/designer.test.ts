@@ -11,13 +11,15 @@ import { test } from "node:test";
 import type * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { panel, posted, ScriptedClient, send, settled, webview } from "./carrier.js";
-import { applied, scripted } from "./vscode.js";
+import { applied, diagnostics, openedDocuments, scripted } from "./vscode.js";
 
 const { ClusterDesigner } = await import("../designer.js");
 
 const document = {
   uri: { toString: () => "file:///cluster/cluster.xmip" },
   version: 1,
+  lineCount: 2,
+  lineAt: (line: number) => ({ range: { line } }),
   getText: () => "[service]\nname = \"xmip\"\n",
 };
 
@@ -67,7 +69,10 @@ void test("ready asks for the views of the text as it is and posts them", async 
   assert.equal(client.asked[0]?.params["text"], document.getText());
   // The file as the editor names it, for the cluster's tooltip.
   assert.equal(client.asked[0]?.params["file"], "file:///cluster/cluster.xmip");
-  assert.deepEqual(posted, [{ type: "views", answer: views }]);
+  assert.deepEqual(posted, [
+    { type: "views", version: 1, answer: views },
+    { type: "issues", issues: [] },
+  ]);
 });
 
 void test("an edit is the server's text edit, applied to the document", async () => {
@@ -82,7 +87,7 @@ void test("an edit is the server's text edit, applied to the document", async ()
   const client = new ScriptedClient({ "xmip/edit": answer });
   designer(client);
 
-  send({ type: "edit", edit });
+  send({ type: "edit", version: 1, edit });
   await settled();
 
   assert.deepEqual(client.asked[0]?.params["edit"], edit);
@@ -99,7 +104,7 @@ void test("the server's refusal is posted to the webview and nothing is applied"
   });
   designer(client);
 
-  send({ type: "edit", edit: { connect: { subscription: "invoices", target: "x" } } });
+  send({ type: "edit", version: 1, edit: { connect: { subscription: "invoices", target: "x" } } });
   await settled();
 
   assert.deepEqual(posted, [
@@ -151,7 +156,11 @@ void test("a change made in the text editor draws the views again", async () => 
   await settled();
 
   assert.equal(client.asked.length, 1, "only its own document");
-  assert.deepEqual(posted, [{ type: "views", answer: { cluster: "" } }]);
+  assert.deepEqual(posted, [
+    { type: "invalidate" },
+    { type: "views", version: 1, answer: { cluster: "" } },
+    { type: "issues", issues: [] },
+  ]);
 });
 
 void test("without a running server the webview is told so", async () => {
@@ -161,5 +170,153 @@ void test("without a running server the webview is told so", async () => {
   send({ type: "ready" });
   await settled();
 
-  assert.deepEqual(posted, [{ type: "refused", reason: "xmip-lsp is not running." }]);
+  assert.deepEqual(posted, [
+    { type: "refused", reason: "xmip-lsp is not running." },
+    { type: "issues", issues: [] },
+  ]);
+});
+
+void test("the canvas reports warnings and errors from the same document", async () => {
+  posted.length = 0;
+  diagnostics.push(...[0, 1, 2].map((severity) => ({
+    severity,
+    message: "Unresolved",
+    range: { start: { line: 4 } },
+  })));
+  designer(new ScriptedClient({ "xmip/views": { views: [] } }));
+  send({ type: "ready" });
+  await settled();
+  diagnostics.length = 0;
+  assert.deepEqual(posted.at(-1), {
+    type: "issues",
+    issues: [
+      { line: 4, error: true, message: "Unresolved" },
+      { line: 4, error: false, message: "Unresolved" },
+    ],
+  });
+});
+
+void test("an old canvas cannot change a newer document", async () => {
+  posted.length = 0;
+  const client = new ScriptedClient({});
+  designer(client);
+  send({ type: "edit", version: 0, edit: {} });
+  await settled();
+  assert.equal(client.asked.length, 0);
+  assert.deepEqual(posted, [{ type: "refused", reason: "Text changed. Retry the edit." }]);
+});
+
+void test("a diagnostic opens the same document beside the canvas", async () => {
+  designer(new ScriptedClient({}));
+  send({ type: "text", line: 1 });
+  await settled();
+  assert.deepEqual(openedDocuments.at(-1), {
+    document,
+    options: { viewColumn: 2, selection: { line: 1 } },
+  });
+});
+
+void test("a late response never redraws an older revision", async () => {
+  posted.length = 0;
+  let finish: (value: object) => void = () => {};
+  const old = new Promise<object>((resolve) => {
+    finish = resolve;
+  });
+  designer(new ScriptedClient({ "xmip/views": old }));
+  send({ type: "ready" });
+  document.version = 2;
+  finish({ views: [] });
+  await settled();
+  document.version = 1;
+  assert.deepEqual(posted, [{ type: "issues", issues: [] }]);
+});
+
+const { verification } = await import("../verification.js");
+const { workspace } = await import("./vscode.js");
+const resource = {
+  holder: ["nodes", "A", "transformations", "T"],
+  key: ["module"],
+  name: "Shared",
+  names: "Module",
+};
+const verify = { type: "verify", id: 0, version: 1 };
+
+void test("only the current LSP reference can request verification in a trusted workspace", async () => {
+  posted.length = 0;
+  designer(
+    new ScriptedClient({ "xmip/views": { references: [{ ...resource, choices: ["other"] }] } }),
+  );
+  send({ type: "ready" });
+  await settled();
+  let calls = 0;
+  const registration = verification.registerResourceCheck("Module", async (doc, ref) => {
+    calls++;
+    assert.equal(doc.uri.toString(), document.uri.toString());
+    assert.deepEqual(ref, resource);
+    return { passed: true, against: "mockup" };
+  });
+  try {
+    send({ ...verify, id: 1 });
+    send({ ...verify, version: 0 });
+    workspace.isTrusted = false;
+    send(verify);
+    await settled();
+    assert.equal(calls, 0);
+    assert.match(JSON.stringify(posted.at(-1)), /trusted workspace/);
+    workspace.isTrusted = true;
+    send({ ...verify, name: "fake", status: "actual" });
+    await settled();
+    assert.equal(calls, 1);
+    assert.deepEqual(posted.at(-1), {
+      ...verify,
+      type: "verification",
+      status: "mockup",
+      reason: "",
+    });
+  } finally {
+    registration.dispose();
+    workspace.isTrusted = true;
+  }
+  send(verify);
+  await settled();
+  assert.match(JSON.stringify(posted.at(-1)), /No check registered/);
+});
+
+void test("a failed check supersedes success and late checks cannot repaint edited resources", async () => {
+  designer(new ScriptedClient({ "xmip/views": { references: [resource] } }));
+  send({ type: "ready" });
+  await settled();
+  let done = () => {};
+  const wait = new Promise<void>((resolve) => {
+    done = resolve;
+  });
+  let calls = 0;
+  const registration = verification.registerResourceCheck("Module", async () => {
+    const attempt = ++calls;
+    if (attempt === 2 || attempt === 4) await wait;
+    return { passed: attempt !== 3, against: "actual" };
+  });
+  try {
+    send(verify);
+    await settled();
+    assert.deepEqual(posted.at(-1), {
+      ...verify,
+      type: "verification",
+      status: "actual",
+      reason: "",
+    });
+    send(verify);
+    send(verify);
+    await settled();
+    assert.match(JSON.stringify(posted.at(-1)), /pending/);
+    send(verify);
+    const count = posted.length;
+    document.version = 2;
+    done();
+    await settled();
+    assert.equal(posted.length, count);
+  } finally {
+    registration.dispose();
+    document.version = 1;
+  }
 });

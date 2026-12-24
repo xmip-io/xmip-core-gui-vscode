@@ -12,6 +12,7 @@
 // This is the one place in the estate where TypeScript lives (the same
 // amendment). Anything that could be done in the Rust server is done there.
 
+import { isAbsolute } from "node:path";
 import * as vscode from "vscode";
 import {
   LanguageClient,
@@ -20,9 +21,10 @@ import {
 } from "vscode-languageclient/node";
 import { registerCommands } from "./commands.js";
 import { ClusterDesigner, viewType } from "./designer.js";
-import { ProcessDesigner, processViewType } from "./process.js";
 import { integrationCommands } from "./integration.js";
+import { ProcessDesigner, processViewType } from "./process.js";
 import { validate } from "./requests.js";
+import { verification, type VerificationApi } from "./verification.js";
 
 let client: LanguageClient | undefined;
 
@@ -33,7 +35,7 @@ let client: LanguageClient | undefined;
  */
 const restarting: readonly string[] = ["xmip.server.path", "xmip.runtime.library"];
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export async function activate(context: vscode.ExtensionContext): Promise<VerificationApi> {
   // A log channel: the language client writes its own trace to the channel it
   // is handed, and since vscode-languageclient 10 that is a LogOutputChannel.
   const output = vscode.window.createOutputChannel("Xmip", { log: true });
@@ -41,6 +43,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     output,
+    vscode.lm.registerMcpServerDefinitionProvider("xmip.tools", {
+      onDidChangeMcpServerDefinitions: (listener) =>
+        vscode.workspace.onDidChangeConfiguration((change) => {
+          if (change.affectsConfiguration("xmip.mcp.path")) listener();
+        }),
+      provideMcpServerDefinitions: () => {
+        const path = vscode.workspace.getConfiguration("xmip").get("mcp.path", "").trim();
+        if (!vscode.workspace.isTrusted || !isAbsolute(path)) return [];
+        return [new vscode.McpStdioServerDefinition("Xmip", path, ["mcp"])];
+      },
+    }),
     vscode.commands.registerCommand("xmip.validate", () => validated(output)),
     vscode.commands.registerCommand("xmip.openDesigner", () => openDesigner()),
     vscode.commands.registerCommand("xmip.openOperations", () => openOperations()),
@@ -62,6 +75,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   await start(output);
+  return verification;
 }
 
 /** The running client disposed, its server stopped with it. */

@@ -4,16 +4,26 @@ import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 type Running = () => LanguageClient | undefined;
-type Action = "export" | "import" | "bindings";
+type Action = "preprocess" | "export" | "import" | "bindings";
 
 export function integrationCommands(client: Running): vscode.Disposable[] {
   return [
-    vscode.commands.registerCommand("xmip.exportIntegration", (uri?: vscode.Uri) =>
-      stage(client, "export", uri)),
-    vscode.commands.registerCommand("xmip.importIntegration", (uri?: vscode.Uri) =>
-      stage(client, "import", uri)),
-    vscode.commands.registerCommand("xmip.exportBindings", (uri?: vscode.Uri) =>
-      stage(client, "bindings", uri)),
+    vscode.commands.registerCommand(
+      "xmip.preprocess",
+      (uri?: vscode.Uri) => stage(client, "preprocess", uri),
+    ),
+    vscode.commands.registerCommand(
+      "xmip.exportIntegration",
+      (uri?: vscode.Uri) => stage(client, "export", uri),
+    ),
+    vscode.commands.registerCommand(
+      "xmip.importIntegration",
+      (uri?: vscode.Uri) => stage(client, "import", uri),
+    ),
+    vscode.commands.registerCommand(
+      "xmip.exportBindings",
+      (uri?: vscode.Uri) => stage(client, "bindings", uri),
+    ),
   ];
 }
 
@@ -47,7 +57,11 @@ async function stage(client: Running, action: Action, selected?: vscode.Uri): Pr
     if (!running) throw new Error("Start the Xmip language server first.");
     const source = selected ?? await environment();
     if (!source) return;
-    const text = await read(source);
+    const design = await vscode.workspace.openTextDocument(source);
+    const text = design.getText();
+    const version = design.version;
+    let site: vscode.TextDocument | undefined;
+    let siteVersion: number | undefined;
     const ask = async (request: Record<string, string>) => {
       const result = await running.sendRequest<
         { names: string[] } | { document: string } | { refused: string }
@@ -56,7 +70,14 @@ async function stage(client: Running, action: Action, selected?: vscode.Uri): Pr
       return result;
     };
     const request: Record<string, string> = { action };
-    if (action === "export") {
+    const candidate = action === "preprocess" || action === "import";
+    if (action === "preprocess") {
+      const file = await choose("Choose environment values", "toml");
+      if (!file) return;
+      site = await vscode.workspace.openTextDocument(file);
+      siteVersion = site.version;
+      request["values"] = site.getText();
+    } else if (action === "export") {
       const result = await ask({ action: "list" });
       if (!("names" in result) || !result.names.length) {
         throw new Error("This configuration has no Integrations.");
@@ -95,14 +116,23 @@ async function stage(client: Running, action: Action, selected?: vscode.Uri): Pr
     const result = await ask(request);
     if (!("document" in result)) throw new Error("Expected an Integration document.");
     const out = await vscode.window.showSaveDialog({
-      title: action === "import" ? "Save a new candidate configuration" : "Save a new TOML file",
-      filters: { Xmip: [action === "import" ? "xmip" : "toml"] },
+      title: candidate ? "Save a new candidate configuration" : "Save a new TOML file",
+      filters: { Xmip: [candidate ? "xmip" : "toml"] },
     });
     if (!out) return;
     if (out.scheme !== "file") throw new Error("Choose a local file.");
+    if (
+      action === "preprocess" && (design.version !== version || design.isClosed
+        || site?.version !== siteVersion || site?.isClosed)
+    ) {
+      throw new Error("The design or site values changed. Run the review again.");
+    }
     await writeFile(out.fsPath, result.document, { flag: "wx", mode: 0o600 });
-    if (action === "import") {
-      await vscode.commands.executeCommand("vscode.diff", source, out, "Review Integration import");
+    if (candidate) {
+      const title = action === "preprocess"
+        ? "Review environment values"
+        : "Review Integration import";
+      await vscode.commands.executeCommand("vscode.diff", source, out, title);
     } else {
       await vscode.window.showTextDocument(out);
     }

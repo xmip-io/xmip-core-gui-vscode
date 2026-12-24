@@ -1,5 +1,5 @@
 // The designer's webview (ADR-0064, amendments 2026-10-03 and 2026-10-22): the
-// cluster's one cluster.xmip, a view per artifact kind, navigated by kind, then
+// cluster file on one canvas, with the toolbox populated by kind and
 // entry. Each entry's values are shown as the file writes them and edited in
 // place, and what may be set on it is offered; a Route entry is a Xmip
 // Application, drawn by routes.ts. It holds no rule: which kinds exist, where
@@ -8,11 +8,23 @@
 // edit does to the text are all xmip-lsp's, and the TOML is only ever
 // written there.
 
+import { artifactTool, canvas, identities, type Identity, type Issue, problems } from "./canvas.js";
 import { type Declarations, declare } from "./declarations.js";
-import { button, byId, edit, host, html, tell } from "./dom.js";
+import { button, byId, drawing, edit, host, html, tell } from "./dom.js";
+import { addForm, created } from "./draft.js";
 import type { Part } from "./filter.js";
 import { forgetTyped, keep, keptInput, keptText } from "./kept.js";
 import { filterStructureAnswered, filterTextAnswered, type Routes, showRoutes } from "./routes.js";
+
+import {
+  checked,
+  clearVisible,
+  indicators,
+  invalidate,
+  type Reference,
+  type Result,
+  snapshot,
+} from "./verification.js";
 
 interface Field {
   readonly key: readonly string[];
@@ -31,7 +43,8 @@ interface Offered {
   /** The keys one element of an array of unnamed tables holds. */
   readonly elements?: readonly Offered[];
 }
-interface Entry {
+export interface Entry {
+  readonly identities?: readonly Identity[];
   readonly section: readonly string[];
   readonly name: string;
   readonly scope: string;
@@ -44,7 +57,8 @@ interface Place {
   readonly section: readonly string[];
   readonly scope: string;
 }
-interface View {
+export interface View {
+  readonly starts_section?: boolean;
   readonly declarations?: Declarations;
   readonly kind: string;
   readonly title: string;
@@ -53,6 +67,7 @@ interface View {
   readonly places: readonly Place[];
 }
 interface Views {
+  readonly references?: readonly Reference[];
   readonly cluster: string;
   /** The cluster as every surface shows it, and its tooltip: the runtime's. */
   readonly named: { readonly shown: string; readonly title: string };
@@ -60,7 +75,10 @@ interface Views {
 }
 
 type ToView =
-  | { readonly type: "views"; readonly answer: Views }
+  | Result
+  | { readonly type: "invalidate" }
+  | { readonly type: "views"; readonly answer: Views; readonly version: number }
+  | { readonly type: "issues"; readonly issues: readonly Issue[] }
   | { readonly type: "filterText"; readonly answer: { readonly text: string } }
   | { readonly type: "filterStructure"; readonly answer: Part }
   | { readonly type: "refused"; readonly reason: string };
@@ -104,7 +122,7 @@ function drawKinds(): void {
   for (const view of views?.views ?? []) {
     const item = html("li", undefined, view.kind === kind ? "chosen" : undefined);
     const label = `${view.title} (${view.entries.length})`;
-    const open = button(label, () => {
+    const open = artifactTool(label, () => {
       choose(view.kind, undefined);
     });
     open.className = "kind";
@@ -137,21 +155,7 @@ function drawKind(view: View): void {
     shown.append(html("p", "The file holds none.", "hint"));
   }
   declare(shown, view.declarations, `${view.kind}.declare`, edit);
-  if (view.places.length > 0) {
-    const where = html("select");
-    for (const place of view.places) {
-      where.append(new Option(`${place.section.join(".")} · ${place.scope}`, path(place.section)));
-    }
-    const name = keptInput(`${view.kind}.add`);
-    name.placeholder = "name";
-    const add = button("Add", () => {
-      const place = view.places.find((candidate) => path(candidate.section) === where.value);
-      if (place !== undefined) {
-        edit({ "add-entry": { section: place.section, name: name.value, values: [] } });
-      }
-    });
-    shown.append(html("h3", `Add a ${view.title}`), where, name, add);
-  }
+  addForm(shown, view);
 }
 
 // -- An entry: its values as the file writes them ---------------------------
@@ -173,6 +177,7 @@ function drawField(chosen: Entry, field: Field): HTMLTableRowElement {
   name.title = field.meaning ?? "";
   const written = html("td");
   written.append(value);
+  indicators(written, value, chosen.section, field.key);
   const acts = html("td");
   acts.append(
     button("Set", set),
@@ -192,6 +197,7 @@ function drawEntry(view: View, chosen: Entry): void {
     shown.append(html("p", problem, "undefined"));
   }
 
+  identities(shown, chosen.name, chosen.identities ?? [], chosen.section);
   const table = html("table", undefined, "fields");
   for (const field of chosen.fields) {
     table.append(drawField(chosen, field));
@@ -214,9 +220,11 @@ function drawEntry(view: View, chosen: Entry): void {
   values.id = "offered-values";
   const at = path(chosen.section);
   const key = keptInput(`${at}.key`);
+  key.id = "field-key";
   key.placeholder = "key, a.b for a sub-table";
   key.setAttribute("list", keys.id);
   const value = keptInput(`${at}.value`);
+  value.id = "field-value";
   value.placeholder = "value in TOML: \"text\", 4, true";
   value.setAttribute("list", values.id);
   key.addEventListener("input", () => {
@@ -236,7 +244,8 @@ function drawEntry(view: View, chosen: Entry): void {
     edit({ "remove-entry": { section: chosen.section } });
   });
   const actions = html("div", undefined, "actions");
-  actions.append(key, value, add, remove);
+  actions.append(key, value, add);
+  actions.append(remove);
   shown.append(actions, meaning);
 
   for (const list of offered.filter((one) => (one.elements ?? []).length > 0)) {
@@ -245,7 +254,8 @@ function drawEntry(view: View, chosen: Entry): void {
 
   if (chosen.routes !== undefined) {
     const drawing = html("section", undefined, "routes");
-    shown.append(html("h3", "Routes"), drawing);
+    const back = button("All artifacts", () => choose(view.kind, undefined));
+    byId("board").replaceChildren(back, drawing);
     showRoutes(drawing, chosen.routes);
   }
 }
@@ -285,12 +295,16 @@ function drawElement(chosen: Entry, list: Offered): void {
 
 function draw(): void {
   drawKinds();
+  clearVisible();
   shown.replaceChildren();
   const view = chosenView();
   if (view === undefined) {
     return;
   }
   const chosen = chosenEntry();
+  canvas(views?.views ?? [], view, chosen, (next, artifact) => {
+    choose(next.kind, artifact === undefined ? undefined : path(artifact.section));
+  });
   if (chosen === undefined) {
     drawKind(view);
   } else {
@@ -301,10 +315,27 @@ function draw(): void {
 window.addEventListener("message", (event: MessageEvent<ToView>) => {
   const message = event.data;
   switch (message.type) {
+    case "issues":
+      problems(message.issues);
+      return;
+    case "invalidate":
+      invalidate();
+      return;
+    case "verification":
+      checked(message);
+      return;
     case "views":
+      snapshot(message.version, message.answer.references ?? []);
+      drawing(message.version, message.answer.views.some((item) => item.starts_section));
       views = message.answer;
+      if (!chosenView()) kind = views.views[0]?.kind ?? "cluster";
       title.textContent = `Xmip cluster ${views.named.shown}`;
       title.title = views.named.title;
+      const added = created(chosenView());
+      if (added) {
+        entry = path(added.section);
+        keep("entry", entry);
+      }
       if (chosenEntry() === undefined) {
         entry = undefined;
         keep("entry", entry);
@@ -325,6 +356,7 @@ window.addEventListener("message", (event: MessageEvent<ToView>) => {
       filterStructureAnswered(message.answer);
       return;
     case "refused":
+      created(undefined);
       tell(message.reason, true);
       return;
     default:

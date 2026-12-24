@@ -90,7 +90,13 @@ export const Uri = {
   },
 };
 
+export const ViewColumn = { Beside: 2 };
+export const openedDocuments: unknown[] = [];
 export const window = {
+  showTextDocument: (document: unknown, options: unknown) => {
+    openedDocuments.push({ document, options });
+    return Promise.resolve();
+  },
   activeTextEditor: undefined,
   createOutputChannel: () => ({ dispose(): void {}, appendLine(): void {}, show(): void {} }),
   showInformationMessage: (message: string) => {
@@ -116,6 +122,7 @@ export const commands = {
 };
 
 export const workspace = {
+  isTrusted: true,
   getConfiguration: () => ({
     get: (key: string, fallback: string) => settings.get(key) ?? fallback,
   }),
@@ -137,5 +144,35 @@ export const workspace = {
       written.push({ path: at.path, text: new TextDecoder().decode(bytes) });
       return Promise.resolve();
     },
+  },
+};
+
+export const DiagnosticSeverity = { Error: 0, Warning: 1 };
+export const diagnostics: {
+  severity: number;
+  message: string;
+  range: { start: { line: number } };
+}[] = [];
+export const languages = {
+  onDidChangeDiagnostics: () => nothing,
+  getDiagnostics: () => diagnostics,
+};
+
+export class McpStdioServerDefinition {
+  readonly command: string;
+  readonly args: string[];
+  constructor(_label: string, command: string, args: string[]) {
+    this.command = command;
+    this.args = args;
+  }
+}
+export const lm = {
+  definitions: (): McpStdioServerDefinition[] => [],
+  registerMcpServerDefinitionProvider: (
+    _id: string,
+    provider: { provideMcpServerDefinitions(): McpStdioServerDefinition[] },
+  ) => {
+    lm.definitions = () => provider.provideMcpServerDefinitions();
+    return nothing;
   },
 };
