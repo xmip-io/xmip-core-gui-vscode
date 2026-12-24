@@ -97,15 +97,27 @@ impl Runtime {
         // path is the estate's target/debug — an editor left open would
         // make the next `cargo build` fail on a locked file.
         sweep_copies();
-        let copy = temporary_copy_path(path);
-        std::fs::copy(path, &copy).map_err(|cause| Unavailable::NotCopied {
+        Self::load_copy(path, temporary_copy_path(path))
+    }
+
+    fn load_copy(path: &Path, copy: PathBuf) -> Result<Self, Unavailable> {
+        // Own the temporary file before the first fallible operation. The
+        // loader handle drops before this guard on every failed export check.
+        let mut runtime = Self {
+            library: None,
+            copy,
+            source: path.to_path_buf(),
+            gate: Mutex::new(()),
+        };
+        let copy = &runtime.copy;
+        std::fs::copy(path, copy).map_err(|cause| Unavailable::NotCopied {
             library: path.to_path_buf(),
             cause,
         })?;
 
         // SAFETY: the file is a copy of the runtime the developer named, and
         // the estate's runtime has no load-time behavior beyond the loader's.
-        let library = unsafe { Library::new(&copy) }.map_err(|cause| Unavailable::NotLoaded {
+        let library = unsafe { Library::new(copy) }.map_err(|cause| Unavailable::NotLoaded {
             library: path.to_path_buf(),
             cause,
         })?;
@@ -121,12 +133,8 @@ impl Runtime {
             });
         }
 
-        Ok(Self {
-            library: Some(library),
-            copy,
-            source: path.to_path_buf(),
-            gate: Mutex::new(()),
-        })
+        runtime.library = Some(library);
+        Ok(runtime)
     }
 
     /// The path this runtime was loaded from, for a surface to show.
@@ -405,8 +413,11 @@ mod tests {
         let path = folder.join("not-a-library.dll");
         std::fs::write(&path, b"not a library").expect("writes");
 
-        let reason = Runtime::load(&path).expect_err("refused").to_string();
-
+        let copy = folder.join("copy.dll");
+        let reason = Runtime::load_copy(&path, copy.clone())
+            .expect_err("refused")
+            .to_string();
+        assert!(!copy.exists());
         assert!(reason.contains("could not be loaded"), "{reason}");
     }
 

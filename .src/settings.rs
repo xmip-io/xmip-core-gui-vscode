@@ -177,7 +177,7 @@ pub(crate) fn place(text: &str, line: usize, character: usize) -> Option<Place<'
         });
     }
 
-    let (header_line, header) = lines[..=line.min(lines.len().saturating_sub(1))]
+    let (header_line, header) = lines[..line.saturating_add(1).min(lines.len())]
         .iter()
         .enumerate()
         .rev()
@@ -453,6 +453,13 @@ mod tests {
                            "meaning": "How it is compressed.", "applies": "both" }] }] });
         let items = completion(&catalogue, &place);
         assert_eq!(items[0]["label"], "format");
+    }
+
+    #[test]
+    fn completion_before_the_first_character_has_no_settings_context() {
+        assert!(place("", 0, 0).is_none());
+        assert!(place("", usize::MAX, usize::MAX).is_none());
+        assert!(place("\n", 1, 0).is_none());
     }
 
     fn place_outside() -> Option<Place<'static>> {
