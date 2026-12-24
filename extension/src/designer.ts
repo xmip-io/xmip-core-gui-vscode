@@ -13,6 +13,7 @@ import { applied, asked, request } from "./asking.js";
 import { liveCheck } from "./liveCheck.js";
 import { opened, type Page } from "./panel.js";
 import { type Answer, edit, filterStructure, filterText, type Refusal, views } from "./requests.js";
+import type { TextEdit } from "./requests.js";
 import { Session } from "./verification.js";
 
 /** The custom editor's view type, as package.json contributes it. */
@@ -23,9 +24,9 @@ type FromView =
   | { readonly type: "ready" }
   | { readonly type: "verify"; readonly version: number; readonly id: number }
   | { readonly type: "text"; readonly line?: number }
-  | { readonly type: "edit"; readonly edit: unknown; readonly version: number }
-  | { readonly type: "filterText"; readonly structure: unknown }
-  | { readonly type: "filterStructure"; readonly filter: string };
+  | { type: "edit"; edit: unknown; version: number; then?: object }
+  | { readonly type: "filterText"; readonly structure: unknown; ticket?: number }
+  | { readonly type: "filterStructure"; readonly filter: string; ticket?: number };
 
 /** The cluster designer's page: its bar, its status line, its kinds and its view. */
 const clusterPage: Page = {
@@ -106,11 +107,13 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
           await webview.postMessage({ type: "refused", reason: "Text changed. Retry the edit." });
           return;
         }
-        return this.#edit(document, webview, message.edit);
+        return this.#edit(document, webview, message.edit, message.then);
       case "filterText":
-        return this.#ask(webview, filterText, { structure: message.structure }, "filterText");
+        return this.#ask(webview, filterText, { structure: message.structure },
+          "filterText", message.ticket);
       case "filterStructure":
-        return this.#ask(webview, filterStructure, { filter: message.filter }, "filterStructure");
+        return this.#ask(webview, filterStructure, { filter: message.filter },
+          "filterStructure", message.ticket);
       default:
         return message satisfies never;
     }
@@ -150,15 +153,26 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
     document: vscode.TextDocument,
     webview: vscode.Webview,
     change: unknown,
+    then?: object,
   ): Promise<void> {
     const version = document.version;
-    const answer = await asked(this.#client(), webview, edit, {
-      ...request(document),
-      edit: change,
+    const input = request(document);
+    const client = this.#client();
+    const first = await asked(client, webview, edit, { ...input, edit: change });
+    if (!first) return;
+    if (!then) return applied(document, webview, version, first);
+
+    // Stage both edits in memory. A rejected filter must never leave the
+    // initial match-all Subscription in the open or auto-saved document.
+    const text = revised(input.text, first);
+    const second = await asked(client, webview, edit, { ...input, text, edit: then });
+    if (!second) return;
+    const lines = input.text.split("\n");
+    const start = { line: 0, character: 0 };
+    const end = { line: lines.length - 1, character: lines.at(-1)!.length };
+    await applied(document, webview, version, {
+      range: { start, end }, newText: revised(text, second),
     });
-    if (answer !== undefined) {
-      await applied(document, webview, version, answer);
-    }
   }
 
   /** Ask the server and post what it answered to the webview as `type`. */
@@ -167,10 +181,23 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
     method: RequestType<P, Answer | Refusal, void>,
     params: NoInfer<RequestParam<P>>,
     type: string,
+    ticket?: number,
   ): Promise<void> {
     const answer = await asked(this.#client(), webview, method, params);
     if (answer !== undefined) {
-      await webview.postMessage({ type, answer });
+      await webview.postMessage({ type, answer, ...(ticket !== undefined && { ticket }) });
     }
   }
+}
+
+// LSP character offsets and JavaScript string offsets both count UTF-16 units.
+function revised(text: string, change: TextEdit): string {
+  const { start, end } = change.range;
+  const lines = text.split("\n");
+  function offset(position: typeof start) {
+    if (position.line >= lines.length) return text.length;
+    return lines.slice(0, position.line).reduce((n, line) => n + line.length + 1, 0)
+      + position.character;
+  }
+  return text.slice(0, offset(start)) + change.newText + text.slice(offset(end));
 }

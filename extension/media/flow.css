@@ -109,3 +109,37 @@ button.flow-card:hover {
     outline-offset: -2px;
     cursor: pointer;
 }
+
+.subscription-tools {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+.subscription-tools select {
+    max-width: 100%;
+}
+.subscription-editor {
+    text-align: left;
+    background: var(--vscode-editorWidget-background);
+    border: 1px solid var(--vscode-focusBorder);
+    border-radius: 6px;
+    margin: 0 0 14px;
+    padding: 12px;
+}
+.subscription-editor label {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+.subscription-editor :is(input, select, textarea, fieldset) {
+    min-width: 0;
+    max-width: 100%;
+}
+.subscription-editor button {
+    margin: 2px;
+}
+.subscription-editor h3 {
+    margin-top: 0;
+}

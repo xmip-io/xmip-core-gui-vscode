@@ -45,6 +45,18 @@ in delivery order. The first successful delivery completes that port.
 Select a linked card to inspect it or choose **Artifacts** to return.
 Tracing a branch leaves the TOML unchanged.
 
+Select **New Subscription** on the flow canvas, enter a unique ID and
+choose a Work Process, Send Port or Send Port Group. Build the filter with
+conditions, nested And/Or groups and Not. An empty And group matches every
+Message. To enter an expression, choose **Edit as text** and **Read text**
+to check it and return to the rows. Choose **Create Subscription** to add it.
+
+Click a Subscription card or choose **Edit Subscription…** to change the
+destination and filter together. **Apply changes** makes one undoable edit.
+If the language server refuses the filter, the document stays unchanged.
+The Subscription applies across the integration, including Messages
+published by Work Processes. You can define it before any Receive Location.
+
 Under **Edit connections**, drag a Receive Port onto the Receive Location
 or a Work Process, Send Port or Send Port Group onto a Subscription.
 You can also drag from the canvas back to a destination. Changing a

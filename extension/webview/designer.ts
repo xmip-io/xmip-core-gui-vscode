@@ -8,12 +8,15 @@
 // edit does to the text are all xmip-lsp's, and the TOML is only ever
 // written there.
 
-import { artifactViews, canvas, cards, clearCanvas, identities, type Identity, type Issue, problems } from "./canvas.js";
+import {
+  artifactViews, canvas, cards, clearCanvas, identities, type Identity, type Issue, problems,
+} from "./canvas.js";
 import { toolboxes } from "./toolboxes.js";
 import { locationForm, placement, portTool, type Target } from "./context.js";
 import { integrations } from "./flow.js";
+import { createdSubscription, readFilter } from "./subscription.js";
 import { flowCanvas } from "./flowCanvas.js";
-import { type Declarations, declare } from "./declarations.js";
+import { type Declarations, declare, drawElement, type Offered } from "./declarations.js";
 import { button, byId, drawing, edit, host, html, tell } from "./dom.js";
 import { addForm, created } from "./draft.js";
 import type { Part } from "./filter.js";
@@ -36,16 +39,6 @@ interface Field {
   readonly kind: string;
   /** What its key means, as the server says, for its tooltip. */
   readonly meaning?: string;
-}
-/** A key the server offers to set on an entry, and what it may take. */
-interface Offered {
-  readonly key: string;
-  readonly kind: string;
-  readonly required: boolean;
-  readonly choices: readonly string[];
-  readonly meaning?: string;
-  /** The keys one element of an array of unnamed tables holds. */
-  readonly elements?: readonly Offered[];
 }
 export interface Entry {
   readonly delivery_order?: readonly string[];
@@ -84,8 +77,8 @@ type ToView =
   | { readonly type: "invalidate" }
   | { readonly type: "views"; readonly answer: Views; readonly version: number }
   | { readonly type: "issues"; readonly issues: readonly Issue[] }
-  | { readonly type: "filterText"; readonly answer: { readonly text: string } }
-  | { readonly type: "filterStructure"; readonly answer: Part }
+  | { readonly type: "filterText"; readonly answer: { readonly text: string }; ticket?: number }
+  | { readonly type: "filterStructure"; readonly answer: Part; ticket?: number }
   | { readonly type: "refused"; readonly reason: string };
 
 const title = byId("title");
@@ -275,7 +268,7 @@ function drawEntry(view: View, chosen: Entry): void {
   shown.append(actions, meaning);
 
   for (const list of offered.filter((one) => (one.elements ?? []).length > 0)) {
-    drawElement(chosen, list);
+    drawElement(shown, chosen.section, at, list);
   }
 
   if (chosen.routes !== undefined) {
@@ -284,40 +277,6 @@ function drawEntry(view: View, chosen: Entry): void {
     byId("board").replaceChildren(back, drawing);
     showRoutes(drawing, chosen.routes);
   }
-}
-
-/**
- * A form adding one element to an array of unnamed tables, such as a
- * Party's identity: one value for each key the server offers, in TOML.
- */
-function drawElement(chosen: Entry, list: Offered): void {
-  const row = html("div", undefined, "actions");
-  const inputs: { readonly inner: Offered; readonly value: HTMLInputElement }[] = [];
-  for (const inner of list.elements ?? []) {
-    const value = keptInput(`${path(chosen.section)}.${list.key}.${inner.key}`);
-    value.placeholder = `${inner.key}${inner.required ? " (required)" : ""}, in TOML`;
-    value.title = inner.meaning ?? "";
-    if (inner.choices.length > 0) {
-      const words = html("datalist");
-      words.id = `offered-${list.key}-${inner.key}`;
-      for (const word of inner.choices) {
-        words.append(new Option(word, `"${word}"`));
-      }
-      value.setAttribute("list", words.id);
-      row.append(words);
-    }
-    inputs.push({ inner, value });
-    row.append(value);
-  }
-  const add = button(`Add to ${list.key}`, () => {
-    const values = inputs
-      .filter((input) => input.value.value !== "")
-      .map((input) => ({ key: [input.inner.key], value: input.value.value }));
-    edit({ "add-element": { section: chosen.section, key: [list.key], values } });
-  });
-  row.append(add);
-  row.dataset["field"] = list.key;
-  shown.append(html("h3", `Add to ${list.key}`), row);
 }
 
 function draw(): void {
@@ -395,12 +354,15 @@ window.addEventListener("message", (event: MessageEvent<ToView>) => {
       draw();
       return;
     case "filterText":
-      filterTextAnswered(message.answer.text);
+      if (message.ticket === undefined) filterTextAnswered(message.answer.text);
+      else readFilter(message.ticket, message.answer.text);
       return;
     case "filterStructure":
-      filterStructureAnswered(message.answer);
+      if (message.ticket === undefined) filterStructureAnswered(message.answer);
+      else readFilter(message.ticket, message.answer);
       return;
     case "refused":
+      createdSubscription();
       created(undefined);
       tell(message.reason, true);
       return;

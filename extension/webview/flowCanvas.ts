@@ -2,6 +2,7 @@ import type { Target } from "./context.js";
 import type { Entry, View } from "./designer.js";
 import { html } from "./dom.js";
 import { integrationFlow, type Flow, type Selection, type Step } from "./flow.js";
+import { createdSubscription, subscriptionTools } from "./subscription.js";
 import { flowEditor, type Bind } from "./flowEdit.js";
 import { keep, keptValue } from "./kept.js";
 import type { Reference } from "./verification.js";
@@ -109,10 +110,11 @@ export function flowCanvas(
     return end && preferred && (flow.target(end)?.entry === preferred ||
       flow.members(end).some((member) => flow.target(member)?.entry === preferred));
   };
-  const first = options.find(matches)
+  const added = createdSubscription(owner.routes);
+  const first = added ?? options.find(matches)
     ?? options.find((s) => flow.destination(s)?.kind === "send-port")
     ?? options[0];
-  const ids = saved?.source === source?.id && saved && !options.some(matches)
+  const ids = !added && saved?.source === source?.id && saved && !options.some(matches)
     ? saved.branches : first ? [first.id] : [];
   const hops = source ? flow.trace(source, ids) : [];
   const branches = hops.map(({ branch }) => branch.id);
@@ -136,6 +138,7 @@ export function flowCanvas(
   picker(controls, "Integration", owners.map((item) => item.name), owners.indexOf(owner),
     (i) => update({ owner: owners[i]!.name, source: "", branches: [] }));
   path.append(html("h2", owner.name));
+  const open = subscriptionTools(path, owner.routes!, flow);
   if (!source) {
     path.append(html("p", "No Receive Location is defined in this integration."));
     return;
@@ -157,7 +160,6 @@ export function flowCanvas(
     path.append(wire("Receive"), item);
     if (!port.link) return;
   }
-  const route = views.find((v) => v.kind === "route")!;
   const branchPicker = (index: number, items: Step[], selected?: Step) => {
     const labels = ["Choose a Subscription…", "No match · DMQ", ...items.map((s) => s.name)];
     picker(controls, index ? "If a Message is published" : "Subscription", labels,
@@ -172,7 +174,9 @@ export function flowCanvas(
     "Follow one matching branch. A Message can match several filters.", "hint"));
   for (const [index, { branch, end }] of hops.entries()) {
     branchPicker(index, index ? flow.subscriptions : options, branch);
-    const filter = card("Subscription", branch.name, actions, { view: route, entry: owner });
+    const filter = card("Subscription", branch.name, actions, undefined, true);
+    filter.title = "Edit Subscription and filter";
+    filter.addEventListener("click", () => open(branch));
     bind(filter, { kind: "branch", node: branch });
     filter.classList.add("flow-filter");
     if (branch.summary) filter.append(html("code", branch.summary));

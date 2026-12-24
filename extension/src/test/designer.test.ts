@@ -321,3 +321,49 @@ void test("a failed check supersedes success and late checks cannot repaint edit
     document.version = 1;
   }
 });
+
+void test("a rejected filter never applies a temporary catch-all Subscription", async () => {
+  posted.length = applied.length = 0;
+  let calls = 0;
+  const start = { line: 1, character: 0 };
+  const client = new ScriptedClient({
+    get "xmip/edit"() {
+      if (++calls === 2) return { refused: "Invalid condition" };
+      return { range: { start, end: start }, newText: "temporary\n" };
+    },
+  });
+  designer(client);
+  send({ type: "edit", version: 1, edit: { add: {} }, then: { filter: {} } });
+  await settled();
+  assert.equal(client.asked[1]?.params["text"], '[service]\ntemporary\nname = "xmip"\n');
+  assert.deepEqual(applied, []);
+  assert.deepEqual(posted, [{ type: "refused", reason: "Invalid condition" }]);
+});
+
+void test("a destination and filter become a single undoable document edit", async () => {
+  posted.length = applied.length = 0;
+  let calls = 0;
+  const start = { line: 1, character: 0 };
+  const client = new ScriptedClient({
+    get "xmip/edit"() {
+      if (++calls === 1) return { range: { start, end: start }, newText: "temporary\n" };
+      return { range: { start, end: { line: 2, character: 0 } }, newText: "filtered\n" };
+    },
+  });
+  designer(client);
+  send({ type: "edit", version: 1, edit: { add: {} }, then: { filter: {} } });
+  await settled();
+  assert.deepEqual(applied, [{
+    uri: "file:///cluster/cluster.xmip", range: [0, 0, 2, 0],
+    text: '[service]\nfiltered\nname = "xmip"\n',
+  }]);
+});
+
+void test("flow filter conversions return to the requesting editor", async () => {
+  posted.length = 0;
+  const answer = { shape: "group", join: "and", parts: [] };
+  designer(new ScriptedClient({ "xmip/filterStructure": answer }));
+  send({ type: "filterStructure", filter: "true", ticket: 19 });
+  await settled();
+  assert.deepEqual(posted, [{ type: "filterStructure", ticket: 19, answer }]);
+});
