@@ -151,8 +151,9 @@ void test("a change made in the text editor draws the views again", async () => 
   const client = new ScriptedClient({ "xmip/views": { cluster: "" } });
   designer(client);
 
-  scripted.changed?.({ document: { uri: { toString: () => "file:///elsewhere.xmip" } } });
-  scripted.changed?.({ document });
+  scripted.changed?.({ contentChanges: [{}], document: { uri: { toString: () => "file:///elsewhere.xmip" } } });
+  scripted.changed?.({ document, contentChanges: [{}] });
+  scripted.changed?.({ document, contentChanges: [] });
   await settled();
 
   assert.equal(client.asked.length, 1, "only its own document");

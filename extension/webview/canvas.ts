@@ -3,7 +3,9 @@
 import type { Entry, View } from "./designer.js";
 import { accepts, type Target } from "./context.js";
 import { button, byId, edit, host, html, tell } from "./dom.js";
-import { indicators } from "./verification.js";
+import { relationships } from "./relationships.js";
+import { relationshipMap } from "./relationshipMap.js";
+import { indicators, type Reference } from "./verification.js";
 
 const board = byId("board");
 const find = byId("find") as HTMLInputElement;
@@ -64,7 +66,7 @@ board.addEventListener("dragover", (event) => {
 board.addEventListener("drop", (event) => {
   event.preventDefault();
   const action = dragged;
-  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(".artifact");
+  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(".artifact, .relation");
   const target = card && cards.get(card);
   const invalid = card && !card.classList.contains("compatible");
   clearDrag();
@@ -91,17 +93,49 @@ export function artifactViews(views: readonly View[]): View[] {
   return views.filter((view) => view.kind !== "cluster");
 }
 
+let disconnect: (() => void) | undefined;
+
 export function canvas(
   views: readonly View[],
   current: View,
   selected: Entry | undefined,
+  references: readonly Reference[],
   open: (view: View, entry?: Entry) => void,
 ): void {
   clearDrag();
+  disconnect?.();
+  disconnect = undefined;
+  if (selected?.routes) {
+    find.oninput = null;
+    cards.clear();
+    return;
+  }
+  const graph = relationships(views, references);
   const draw = (): void => {
     const query = find.value.trim().toLowerCase();
+    disconnect?.();
+    disconnect = undefined;
     cards.clear();
     board.replaceChildren();
+    let focus: Target | undefined;
+    if (selected && graph.has(selected)) {
+      focus = { view: current, entry: selected };
+    } else if (!query && current.kind === "cluster") {
+      // Preview one connected artifact before the first selection.
+      outer: for (const view of views) {
+        for (const entry of view.entries) {
+          const links = graph.get(entry);
+          if (!links || (!links.uses.length && !links.usedBy.length)) continue;
+          focus ??= { view, entry };
+          if (links.uses.length && links.usedBy.length) {
+            focus = { view, entry };
+            break outer;
+          }
+        }
+      }
+    }
+    const links = focus && graph.get(focus.entry);
+    if (focus && links) disconnect = relationshipMap(board, focus, links, open, cards);
     const hint = html("p", "Drag a tool here or onto a highlighted card. Click a card for related tools.", "hint");
     board.append(hint);
     let count = 0;
@@ -120,7 +154,14 @@ export function canvas(
         card.className = "artifact";
         card.setAttribute("aria-pressed", String(entry === selected));
         card.title = entry.section.join(".");
-        if (entry.scope) card.append(html("small", entry.scope));
+        if (entry.scope && entry.scope !== entry.name) card.append(html("small", entry.scope));
+        const linked = graph.get(entry);
+        if (linked && (linked.usedBy.length || linked.uses.length)) {
+          const badge = html("small", String(linked.usedBy.length + linked.uses.length), "links");
+          badge.title = `Used by ${linked.usedBy.length} · Uses ${linked.uses.length}`;
+          badge.setAttribute("aria-label", badge.title);
+          card.append(badge);
+        }
         const warnings = [...(entry.problems ?? []), ...(entry.routes?.problems ?? [])];
         if (warnings.length) {
           const badge = html("small", `⚠ ${warnings.length}`, "warning");
@@ -133,9 +174,7 @@ export function canvas(
       count += entries.length;
     }
     if (!count) hint.textContent = query ? "No matching artifacts." : "Choose a tool to begin.";
-    if (!query) {
-      board.querySelector("[aria-pressed=\"true\"]")?.scrollIntoView({ block: "nearest" });
-    }
+    if (!query || focus) board.scrollTop = 0;
   };
   find.oninput = draw;
   draw();

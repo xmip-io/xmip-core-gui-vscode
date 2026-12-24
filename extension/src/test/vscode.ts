@@ -17,6 +17,7 @@ interface Written {
 
 /** What a change listener is told: the document that changed. */
 interface Changed {
+  readonly contentChanges: readonly unknown[];
   readonly document: { readonly uri: { toString(): string } };
 }
 

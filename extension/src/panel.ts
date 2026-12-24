@@ -47,7 +47,9 @@ export function opened<M>(
 
   const listening = vscode.Disposable.from(
     vscode.workspace.onDidChangeTextDocument((change) => {
-      if (change.document.uri.toString() === document.uri.toString()) {
+      // VS Code can also announce a dirty-state change for the same revision.
+      // Redrawing it twice can close the next form while its author is typing.
+      if (change.contentChanges.length && change.document.uri.toString() === document.uri.toString()) {
         void carried(webview, carrier.drawn());
       }
     }),

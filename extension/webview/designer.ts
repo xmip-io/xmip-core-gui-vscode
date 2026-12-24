@@ -46,6 +46,7 @@ interface Offered {
   readonly elements?: readonly Offered[];
 }
 export interface Entry {
+  readonly delivery_order?: readonly string[];
   readonly identities?: readonly Identity[];
   readonly section: readonly string[];
   readonly name: string;
@@ -314,7 +315,7 @@ function draw(): void {
     return;
   }
   const chosen = chosenEntry();
-  canvas(artifacts, view, chosen, (next, artifact) => {
+  canvas(artifacts, view, chosen, views?.references ?? [], (next, artifact) => {
     choose(next.kind, artifact === undefined ? undefined : path(artifact.section));
   });
   if (chosen === undefined) {

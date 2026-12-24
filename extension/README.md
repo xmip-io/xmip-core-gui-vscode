@@ -16,7 +16,22 @@ A `.xmip` file opens in the **Xmip cluster designer** by default. Use VS Code's
 **Reopen Editor With... → Text Editor** to edit its TOML directly, or
 **Xmip: Open in the cluster designer** to return. The canvas takes its name from the selected file.
 
-Choose an artifact in the toolbox or drag it to the canvas. Search by
+Choose a tool from **Receive**, **Process**, **Send** or **Parties**.
+Drag it onto the canvas or a highlighted card. Drop a Receive Location
+on a Receive Port to link them, or a Send Location on a Send Port to
+add its name to the delivery order. Confirm the name with **Add**.
+The destination environment supplies its own bindings.
+
+Select a card to explore **Relationships**. **Used by** shows references
+to the selected artifact. **Uses** shows its dependencies. For example,
+a Send Port can show the Subscription that targets it on the left and
+its ordered Send Location names on the right. Follow a linked card to
+inspect that artifact. A Subscription opens its integration's route editor.
+A dashed connection marked **Verified later** preserves an unresolved
+reference. These connections describe the open design, independent of
+live traffic or endpoint availability.
+
+Search by
 name, type or scope. Selecting a card opens its properties and changes
 the toolbox to show the keys offered by the language server. Select a key
 or drop it on the canvas, then review the value and choose **Set**.

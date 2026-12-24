@@ -1,6 +1,8 @@
 import { button, host, html } from "./dom.js";
 
 export interface Reference {
+  readonly target?: readonly string[];
+  readonly names?: string;
   readonly holder: readonly string[];
   readonly key: readonly string[];
   readonly name?: string;
