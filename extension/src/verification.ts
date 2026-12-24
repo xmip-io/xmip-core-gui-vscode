@@ -13,7 +13,7 @@ export interface Resource {
 export type Check = (
   document: vscode.TextDocument,
   resource: Resource,
-) => Promise<{ passed: boolean; against: "actual" | "mockup" }>;
+) => Promise<{ passed: boolean; against: "actual" | "mockup"; reason?: string; expires?: number }>;
 
 export interface VerificationApi {
   registerResourceCheck(kind: string, check: Check): vscode.Disposable;
@@ -62,18 +62,23 @@ function withSecrets(answer: object, items: Resource[]): Resource[] {
 
 export class Session {
   readonly #trusted: () => boolean;
-  constructor(trusted: () => boolean) {
+  readonly #builtin: Check | undefined;
+  constructor(trusted: () => boolean, builtin?: Check) {
     this.#trusted = trusted;
+    this.#builtin = builtin;
   }
 
   #version = -1;
   #items: Resource[] = [];
   #running = new Map<number, symbol>();
+  #expiry = new Map<number, ReturnType<typeof setTimeout>>();
 
   clear(): void {
     this.#version = -1;
     this.#items = [];
     this.#running.clear();
+    for (const timer of this.#expiry.values()) clearTimeout(timer);
+    this.#expiry.clear();
   }
 
   load(version: number, answer: object): object {
@@ -84,6 +89,24 @@ export class Session {
       : [];
     this.#items = withSecrets(answer, items);
     return this.#items === items ? answer : { ...answer, references: this.#items };
+  }
+
+  // One deadline from the oldest required observation and the site's allowed age.
+  #expire(webview: vscode.Webview, version: number, id: number, expires: number): void {
+    const delay = Math.min(expires - Date.now(), 2 ** 31 - 1);
+    const timer = setTimeout(() => {
+      if (this.#expiry.get(id) !== timer) return;
+      if (Date.now() < expires) return this.#expire(webview, version, id, expires);
+      this.#expiry.delete(id);
+      void webview.postMessage({
+        type: "verification",
+        version,
+        id,
+        status: "pending",
+        reason: "Deployment evidence expired. Check again.",
+      });
+    }, delay);
+    this.#expiry.set(id, timer);
   }
 
   async verify(
@@ -97,9 +120,13 @@ export class Session {
     }
     const item = this.#items[id];
     if (!item?.name) return;
+    const previous = this.#expiry.get(id);
+    if (previous) clearTimeout(previous);
+    this.#expiry.delete(id);
     const ticket = Symbol();
     this.#running.set(id, ticket);
-    const check = checks.get(item.names);
+    const current = () => checks.get(item.names) ?? this.#builtin;
+    const check = current();
     let status = "pending";
     let reason = "No check registered for this resource.";
     if (!this.#trusted()) {
@@ -117,12 +144,15 @@ export class Session {
         });
         if (
           result?.passed === true && (result.against === "actual" || result.against === "mockup")
-          && checks.get(names) === check && this.#trusted()
+          && current() === check && this.#trusted()
         ) {
+          if (result.expires !== undefined) {
+            this.#expire(webview, version, id, result.expires);
+          }
           status = result.against;
           reason = "";
         } else {
-          reason = "The check did not confirm this resource.";
+          reason = result?.reason ?? "The check did not confirm this resource.";
         }
       } catch {
         reason = "The resource check could not complete.";

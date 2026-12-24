@@ -45,6 +45,61 @@ tick means **Verified** against the actual resource. A brown M means
 member of a list has its own check. Editing the document clears the results.
 These indicators never authorize publication or change the TOML.
 
+#### Live checks
+
+Set `xmip.verification.cli` to the absolute path of the Xmip executable
+and `xmip.verification.profile` to an absolute path to a local TOML file
+in VS Code machine settings. Both are empty by default. Keep the profile
+and binaries in a location controlled by the developer or administrator.
+Loading a module executes its code. Only approve binaries you trust.
+Opening, changing or saving a design runs no checks automatically.
+
+Each rule matches the full design path, cluster name, reference kind and
+name. An optional `holder` array narrows the match to one artifact's
+section path. Ambiguous rules leave the result pending. Use the local
+paths and names for your environment. For example:
+
+```toml
+[[checks]]
+design = "/design/Orders.xmip"
+cluster = "Orders"
+kind = "Module"
+name = "Pricing"
+against = "mockup"
+library = "/approved/libprice_example.so"
+module = "price-example"
+provider = "Example"
+version = "1.2.0"
+
+[[checks]]
+design = "/design/Orders.xmip"
+cluster = "Orders"
+kind = "Xmip Application"
+name = "Invoicing"
+against = "actual"
+node = "Inbound"
+publication = "/operations/orders.toml"
+max_age_seconds = 60
+```
+
+A library rule runs `xmip probe` in a separate process. The provider,
+module, version and ABI conformance must match. An actual binary also
+needs its matching identity in the design. The check verifies the
+descriptor. It does not execute a business transaction.
+
+A publication rule runs the Dependency Report against the saved design
+and the latest publication file supplied by Operations. Use the node
+whose configuration opens the Report. Each required placement must
+confirm the Integration binding or the exact module version. A Module
+publication rule also needs `version`. Choose `max_age_seconds` for the
+site's publication cadence. The oldest required observation determines
+when the indicator expires. Run the check again to refresh it.
+
+The profile identifies which source is a mockup. Use `against = "actual"`
+only for a real deployment or binary. A rule alone never verifies a name.
+
+#### Additional resource types
+
 The extension exports `registerResourceCheck(kind, check)` for a Report or
 module adapter. Use the exact `names` from the language server reference
 (for example, `Module`). The asynchronous callback receives the open document

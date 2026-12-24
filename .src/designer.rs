@@ -37,7 +37,14 @@ use crate::text::position;
 use crate::unavailable::Unavailable;
 
 /// The methods this file answers.
-pub(crate) const METHODS: [&str; 5] = [VIEWS, FILTER_STRUCTURE, FILTER_TEXT, EDIT, INTEGRATION];
+pub(crate) const METHODS: [&str; 6] = [
+    VIEWS,
+    FILTER_STRUCTURE,
+    FILTER_TEXT,
+    EDIT,
+    INTEGRATION,
+    crate::verification::METHOD,
+];
 
 const INTEGRATION: &str = "xmip/integration";
 
@@ -97,9 +104,12 @@ pub(crate) fn answer(
     let needed = |key: &str| Unanswered::Params(format!("{method} needs {key}"));
 
     match method {
+        crate::verification::METHOD => crate::verification::answer(runtime, params),
         INTEGRATION => {
             let text = document.ok_or_else(|| needed("a text or an open uri"))?;
-            let request = params.get("request").ok_or_else(|| needed("an Integration request"))?;
+            let request = params
+                .get("request")
+                .ok_or_else(|| needed("an Integration request"))?;
             let answer = ask(
                 runtime,
                 abi::operate::design::INTEGRATION_ENTRYPOINT,

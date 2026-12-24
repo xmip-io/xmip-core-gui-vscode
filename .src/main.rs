@@ -43,6 +43,7 @@ mod server;
 mod settings;
 mod text;
 mod unavailable;
+mod verification;
 
 use std::collections::BTreeMap;
 use std::error::Error;

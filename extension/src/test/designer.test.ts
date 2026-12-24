@@ -279,7 +279,7 @@ void test("only the current LSP reference can request verification in a trusted 
   }
   send(verify);
   await settled();
-  assert.match(JSON.stringify(posted.at(-1)), /No check registered/);
+  assert.match(JSON.stringify(posted.at(-1)), /Set the verification CLI and profile/);
 });
 
 void test("a failed check supersedes success and late checks cannot repaint edited resources", async () => {

@@ -10,6 +10,7 @@
 import * as vscode from "vscode";
 import type { LanguageClient, RequestParam, RequestType } from "vscode-languageclient/node";
 import { applied, asked, request } from "./asking.js";
+import { liveCheck } from "./liveCheck.js";
 import { opened, type Page } from "./panel.js";
 import { type Answer, edit, filterStructure, filterText, type Refusal, views } from "./requests.js";
 import { Session } from "./verification.js";
@@ -61,7 +62,7 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
         void this.#diagnostics(document, webview);
       }
     });
-    const session = new Session(() => vscode.workspace.isTrusted);
+    const session = new Session(() => vscode.workspace.isTrusted, liveCheck(this.#client));
     panel.onDidDispose(() => {
       listener.dispose();
       session.clear();

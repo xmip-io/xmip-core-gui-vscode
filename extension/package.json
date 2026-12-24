@@ -179,6 +179,18 @@
     "configuration": {
       "title": "Xmip",
       "properties": {
+        "xmip.verification.profile": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to the trusted local TOML verification profile. A module check runs the approved binary."
+        },
+        "xmip.verification.cli": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to the Xmip CLI for explicit resource checks."
+        },
         "xmip.mcp.path": {
           "type": "string",
           "default": "",
@@ -233,6 +245,8 @@
       "supported": "limited",
       "description": "In Restricted Mode the server and the runtime library are only those this computer's settings name, never a workspace's.",
       "restrictedConfigurations": [
+        "xmip.verification.profile",
+        "xmip.verification.cli",
         "xmip.mcp.path",
         "xmip.server.path",
         "xmip.runtime.library"
