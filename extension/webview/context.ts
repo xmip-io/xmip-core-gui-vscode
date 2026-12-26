@@ -21,10 +21,11 @@ export function portTool(target: Target): string | undefined {
 export function placement(tool: View, target: Target): number {
   const section = target.entry.section;
   const owner = target.view.kind === "node" || target.view.kind === "route"
-    ? section : section.slice(0, -2);
+    ? section
+    : section.slice(0, -2);
   return tool.places.findIndex((place) =>
-    place.section.length === owner.length + 1 &&
-    owner.every((part, index) => place.section[index] === part)
+    place.section.length === owner.length + 1
+    && owner.every((part, index) => place.section[index] === part)
   );
 }
 
@@ -60,9 +61,13 @@ export function locationForm(tool: View, port: Entry, cancel: () => void): void 
     name,
     button("Add", apply),
     button("Cancel", cancel),
-    html("p", tool.kind === "send-location"
-      ? "Append this name to the delivery order. Bind its address separately."
-      : "Link this Location to the selected Receive Port.", "hint"),
+    html(
+      "p",
+      tool.kind === "send-location"
+        ? "Append this name to the delivery order. Bind its address separately."
+        : "Link this Location to the selected Receive Port.",
+      "hint",
+    ),
   );
   name.focus();
 }

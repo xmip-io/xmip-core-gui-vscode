@@ -1,10 +1,10 @@
 // The canvas renders one server snapshot. A gesture prepares a draft.
 // Only an explicit edit changes the shared text document.
-import type { Entry, View } from "./designer.js";
 import { accepts, type Target } from "./context.js";
+import type { Entry, View } from "./designer.js";
 import { button, byId, edit, host, html, tell } from "./dom.js";
-import { relationships } from "./relationships.js";
 import { relationshipMap } from "./relationshipMap.js";
+import { relationships } from "./relationships.js";
 import { indicators, type Reference } from "./verification.js";
 
 const board = byId("board");
@@ -66,7 +66,9 @@ board.addEventListener("dragover", (event) => {
 board.addEventListener("drop", (event) => {
   event.preventDefault();
   const action = dragged;
-  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(".artifact, .relation, .flow-card");
+  const card = (event.target as HTMLElement | undefined)?.closest<HTMLElement>(
+    ".artifact, .relation, .flow-card",
+  );
   const target = card && cards.get(card);
   const invalid = card && !card.classList.contains("compatible");
   clearDrag();
@@ -138,7 +140,11 @@ export function canvas(
     }
     const links = focus && graph.get(focus.entry);
     if (focus && links) disconnect = relationshipMap(board, focus, links, open, cards);
-    const hint = html("p", "Drag a tool here or onto a highlighted card. Click a card for related tools.", "hint");
+    const hint = html(
+      "p",
+      "Drag a tool here or onto a highlighted card. Click a card for related tools.",
+      "hint",
+    );
     board.append(hint);
     let count = 0;
     for (const view of views) {

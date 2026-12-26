@@ -2,7 +2,7 @@
 // supply the edit. The drag payload never carries names or document paths.
 import type { Entry } from "./designer.js";
 import { edit, html, tell } from "./dom.js";
-import { reorder, type Flow, type Step } from "./flow.js";
+import { type Flow, reorder, type Step } from "./flow.js";
 
 type Piece =
   | { kind: "source"; node: Step }
@@ -93,10 +93,16 @@ export function flowEditor(flow: Flow, inspector: HTMLElement) {
   }
 
   const tools = html("section", undefined, "flow-tools");
-  tools.append(html("h3", "Edit connections"), html("p",
-    "Drag or select a Receive Port for the Receive Location, or a destination for a Subscription. "
-    + "Choose a highlighted card to apply. Escape cancels.", "hint"),
-    html("p", "Rerouting changes the destination for every match of that Subscription.", "hint"));
+  tools.append(
+    html("h3", "Edit connections"),
+    html(
+      "p",
+      "Drag or select a Receive Port for the Receive Location, or a destination for a Subscription. "
+        + "Choose a highlighted card to apply. Escape cancels.",
+      "hint",
+    ),
+    html("p", "Rerouting changes the destination for every match of that Subscription.", "hint"),
+  );
   function offer(name: string, piece: Piece) {
     const item = html("button", name);
     bind(item, piece);

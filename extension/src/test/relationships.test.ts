@@ -10,7 +10,12 @@ void test("only resolved paths join cards across like-named integrations", () =>
   const second = { section: section("South") };
   const source = { section: ["xmip_applications", "North", "receive_locations", "In"] };
   const views = [{ entries: [first, second, source] }];
-  const link = { holder: source.section, target: first.section, name: "Orders", key: ["receive_port"] };
+  const link = {
+    holder: source.section,
+    target: first.section,
+    name: "Orders",
+    key: ["receive_port"],
+  };
   const graph = relationships(views, [link, link, { ...link, name: undefined }]);
   assert.equal(graph.get(source).uses.length, 1);
   assert.equal(graph.get(first).usedBy[0].link.entry, source);
@@ -25,8 +30,12 @@ void test("only resolved paths join cards across like-named integrations", () =>
 void test("subscriptions lead back to their own route and send order stays intact", () => {
   const owner = { section: ["xmip_applications", "Orders"] };
   const port = { section: [...owner.section, "send_ports", "Out"], delivery_order: ["B", "A"] };
-  const sub = { holder: [...owner.section, "subscriptions", "Invoice"],
-    target: port.section, name: "Out", key: ["destination", "send-port"] };
+  const sub = {
+    holder: [...owner.section, "subscriptions", "Invoice"],
+    target: port.section,
+    name: "Out",
+    key: ["destination", "send-port"],
+  };
   const graph = relationships([{ entries: [owner, port] }], [sub]);
   const links = graph.get(port);
   assert.equal(links.usedBy[0].name, "Invoice");

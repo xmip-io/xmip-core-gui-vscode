@@ -78,10 +78,13 @@ const location = { kind: "receive-location", places: [] };
 if (!accepts(location, receiving) || accepts(location, sending)) {
   throw new Error("Location offered to the wrong port");
 }
-const transform = { kind: "transformation", places: [
-  { section: ["xmip_applications", "B", "transformations"] },
-  { section: ["xmip_applications", "A", "transformations"] },
-] };
+const transform = {
+  kind: "transformation",
+  places: [
+    { section: ["xmip_applications", "B", "transformations"] },
+    { section: ["xmip_applications", "A", "transformations"] },
+  ],
+};
 if (placement(transform, receiving) !== 1) throw new Error("Wrong design section");
 let chosen = 0;
 const item: ElementStub = canvas.artifactTool("Port", () => {

@@ -1,7 +1,7 @@
 // The flow edits the same Subscription and filter model as the route editor.
 // A filter stays private to this form until the server accepts the whole change.
 import { button, edit, host, html, tell } from "./dom.js";
-import { everything, part, type Part } from "./filter.js";
+import { everything, type Part, part } from "./filter.js";
 import type { Flow, Step } from "./flow.js";
 import type { Routes } from "./routes.js";
 
@@ -58,9 +58,12 @@ export function subscriptionTools(path: HTMLElement, routes: Routes, flow: Flow)
     const textMode = button("Edit as text", () => {
       if (!dirty) return showText(branch?.summary ?? "");
       const ticket = ++serial;
-      reading = { ticket, accept(value) {
-        if (typeof value === "string" && rows.isConnected) showText(value);
-      } };
+      reading = {
+        ticket,
+        accept(value) {
+          if (typeof value === "string" && rows.isConnected) showText(value);
+        },
+      };
       host.postMessage({ type: "filterText", ticket, structure: working });
     });
     function showText(value: string) {
@@ -72,23 +75,29 @@ export function subscriptionTools(path: HTMLElement, routes: Routes, flow: Flow)
     }
     const textArea = html("div");
     textArea.hidden = true;
-    textArea.append(field("Filter expression", expression),
+    textArea.append(
+      field("Filter expression", expression),
       button("Read text", () => {
         const requested = expression.value;
         const ticket = ++serial;
-        reading = { ticket, accept(value) {
-          if (!expression.isConnected || expression.value !== requested) return;
-          if (typeof value === "string") return;
-          tell("");
-          dirty = true;
-          working = value;
-          draw();
-        } };
+        reading = {
+          ticket,
+          accept(value) {
+            if (!expression.isConnected || expression.value !== requested) return;
+            if (typeof value === "string") return;
+            tell("");
+            dirty = true;
+            working = value;
+            draw();
+          },
+        };
         host.postMessage({ type: "filterStructure", filter: requested, ticket });
-      }), button("Cancel text", () => {
+      }),
+      button("Cancel text", () => {
         reading = undefined;
         draw();
-      }));
+      }),
+    );
     function draw() {
       rows.hidden = false;
       textMode.hidden = false;
@@ -96,8 +105,12 @@ export function subscriptionTools(path: HTMLElement, routes: Routes, flow: Flow)
       rows.replaceChildren(part(working, (value) => {
         working = value ?? everything();
         changed();
-      }, { operators: routes.operators, kinds: routes.kinds, structural: changed,
-        typed: modified }));
+      }, {
+        operators: routes.operators,
+        kinds: routes.kinds,
+        structural: changed,
+        typed: modified,
+      }));
       if (working.shape === "group" && working.join === "and" && !working.parts.length) {
         rows.append(html("p", "Empty filter · matches every Message", "hint"));
       }
@@ -132,7 +145,8 @@ export function subscriptionTools(path: HTMLElement, routes: Routes, flow: Flow)
         application: { application: routes.application, edit: change },
       });
       const filter = wrap({ "set-filter": { subscription: name, filter: working } });
-      const link = branch ? flow.connect(branch, target)
+      const link = branch
+        ? flow.connect(branch, target)
         : wrap({ "add-subscription": { id: name, target: target.id } });
       if (!branch) creating = { owner: routes.application, name };
       if (branch && !dirty && !link) return cancel.click();
@@ -147,11 +161,18 @@ export function subscriptionTools(path: HTMLElement, routes: Routes, flow: Flow)
       tell("");
     });
     panel.hidden = false;
-    panel.replaceChildren(html("h3", branch ? "Edit Subscription" : "New Subscription"),
-      field("Subscription ID", id), field("Destination", destination),
-      html("h4", "Filter"), rows, textMode, textArea,
+    panel.replaceChildren(
+      html("h3", branch ? "Edit Subscription" : "New Subscription"),
+      field("Subscription ID", id),
+      field("Destination", destination),
+      html("h4", "Filter"),
+      rows,
+      textMode,
+      textArea,
       html("p", "This Subscription applies to the whole integration.", "hint"),
-      button(branch ? "Apply changes" : "Create Subscription", save), cancel);
+      button(branch ? "Apply changes" : "Create Subscription", save),
+      cancel,
+    );
     draw();
     panel.scrollIntoView({ block: "nearest" });
     (branch ? destination : id).focus();

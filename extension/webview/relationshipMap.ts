@@ -1,6 +1,6 @@
-import { button, html, svg } from "./dom.js";
 import type { Target } from "./context.js";
 import type { Entry, View } from "./designer.js";
+import { button, html, svg } from "./dom.js";
 import type { Connections, Neighbour } from "./relationships.js";
 
 type Open = (view: View, entry: Entry) => void;
@@ -42,7 +42,10 @@ export function relationshipMap(
   const graph = html("div", undefined, "relation-graph");
   const wires = svg("svg", { "aria-hidden": "true" });
   graph.append(wires);
-  const centre = tile({ title: view.title, name: entry.name, scope: entry.scope, link: focus }, open);
+  const centre = tile(
+    { title: view.title, name: entry.name, scope: entry.scope, link: focus },
+    open,
+  );
   cards.set(centre, focus);
   centre.classList.add("focus");
   const pairs: [HTMLElement, HTMLElement][] = [];

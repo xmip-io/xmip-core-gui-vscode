@@ -63,7 +63,10 @@ export interface Offered {
  * Party's identity: one value for each key the server offers, in TOML.
  */
 export function drawElement(
-  shown: HTMLElement, section: readonly string[], at: string, list: Offered,
+  shown: HTMLElement,
+  section: readonly string[],
+  at: string,
+  list: Offered,
 ): void {
   const row = html("div", undefined, "actions");
   const inputs: { readonly inner: Offered; readonly value: HTMLInputElement }[] = [];

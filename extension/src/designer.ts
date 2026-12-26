@@ -12,8 +12,8 @@ import type { LanguageClient, RequestParam, RequestType } from "vscode-languagec
 import { applied, asked, request } from "./asking.js";
 import { liveCheck } from "./liveCheck.js";
 import { opened, type Page } from "./panel.js";
-import { type Answer, edit, filterStructure, filterText, type Refusal, views } from "./requests.js";
 import type { TextEdit } from "./requests.js";
+import { type Answer, edit, filterStructure, filterText, type Refusal, views } from "./requests.js";
 import { Session } from "./verification.js";
 
 /** The custom editor's view type, as package.json contributes it. */
@@ -109,11 +109,21 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
         }
         return this.#edit(document, webview, message.edit, message.then);
       case "filterText":
-        return this.#ask(webview, filterText, { structure: message.structure },
-          "filterText", message.ticket);
+        return this.#ask(
+          webview,
+          filterText,
+          { structure: message.structure },
+          "filterText",
+          message.ticket,
+        );
       case "filterStructure":
-        return this.#ask(webview, filterStructure, { filter: message.filter },
-          "filterStructure", message.ticket);
+        return this.#ask(
+          webview,
+          filterStructure,
+          { filter: message.filter },
+          "filterStructure",
+          message.ticket,
+        );
       default:
         return message satisfies never;
     }
@@ -171,7 +181,8 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
     const start = { line: 0, character: 0 };
     const end = { line: lines.length - 1, character: lines.at(-1)!.length };
     await applied(document, webview, version, {
-      range: { start, end }, newText: revised(text, second),
+      range: { start, end },
+      newText: revised(text, second),
     });
   }
 

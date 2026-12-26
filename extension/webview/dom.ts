@@ -106,5 +106,10 @@ export function drawing(revision: number, enabled: boolean): void {
 /** An edit to the document, made by the server. */
 export function edit(change: object, then?: object): void {
   const wrap = (value: object) => designing ? { design: value } : value;
-  host.postMessage({ type: "edit", edit: wrap(change), version, ...(then && { then: wrap(then) }) });
+  host.postMessage({
+    type: "edit",
+    edit: wrap(change),
+    version,
+    ...(then && { then: wrap(then) }),
+  });
 }

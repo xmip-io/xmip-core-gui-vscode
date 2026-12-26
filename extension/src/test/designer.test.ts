@@ -151,7 +151,10 @@ void test("a change made in the text editor draws the views again", async () => 
   const client = new ScriptedClient({ "xmip/views": { cluster: "" } });
   designer(client);
 
-  scripted.changed?.({ contentChanges: [{}], document: { uri: { toString: () => "file:///elsewhere.xmip" } } });
+  scripted.changed?.({
+    contentChanges: [{}],
+    document: { uri: { toString: () => "file:///elsewhere.xmip" } },
+  });
   scripted.changed?.({ document, contentChanges: [{}] });
   scripted.changed?.({ document, contentChanges: [] });
   await settled();
@@ -335,7 +338,7 @@ void test("a rejected filter never applies a temporary catch-all Subscription", 
   designer(client);
   send({ type: "edit", version: 1, edit: { add: {} }, then: { filter: {} } });
   await settled();
-  assert.equal(client.asked[1]?.params["text"], '[service]\ntemporary\nname = "xmip"\n');
+  assert.equal(client.asked[1]?.params["text"], "[service]\ntemporary\nname = \"xmip\"\n");
   assert.deepEqual(applied, []);
   assert.deepEqual(posted, [{ type: "refused", reason: "Invalid condition" }]);
 });
@@ -354,8 +357,9 @@ void test("a destination and filter become a single undoable document edit", asy
   send({ type: "edit", version: 1, edit: { add: {} }, then: { filter: {} } });
   await settled();
   assert.deepEqual(applied, [{
-    uri: "file:///cluster/cluster.xmip", range: [0, 0, 2, 0],
-    text: '[service]\nfiltered\nname = "xmip"\n',
+    uri: "file:///cluster/cluster.xmip",
+    range: [0, 0, 2, 0],
+    text: "[service]\nfiltered\nname = \"xmip\"\n",
   }]);
 });
 

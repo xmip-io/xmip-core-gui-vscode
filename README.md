@@ -197,10 +197,9 @@ Developers and operators work on one `cluster.xmip` per cluster, its Xmip
 Applications among its sections, and publishing slices it into the file each
 node runs (ADR-0064 and ADR-0031, amendments 2026-10-03;
 `module/platform/configure/doc/cluster-configuration.md`); a node's own file
-is never edited (ADR-0031, amendment 2026-10-05). The Operation Desktop's
-Configure page edits the same file through the same section 10 exports, and
-slices it on save, exporting each node's signed slice to a folder, never
-delivering it (`../README.md`; ADR-0078, *What this settles*). That file opens
+is never edited (ADR-0031, amendment 2026-10-05). The GUI reads the same file
+through the same section 10 exports and edits only its Parties' identities;
+the cluster is designed here (ADR-0064, amendment 2026-12-16). That file opens
 in the **Xmip cluster designer** by default, a custom editor over the same text.
 VS Code's **Reopen Editor With... → Text Editor** opens its TOML directly;
 **Xmip: Open in the cluster designer** returns to the designer.

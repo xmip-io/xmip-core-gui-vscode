@@ -44,10 +44,13 @@ export function toolboxes(
   restore: () => void,
 ): void {
   const target = current && selected && current.kind !== "cluster"
-    ? { view: current, entry: selected } : undefined;
+    ? { view: current, entry: selected }
+    : undefined;
   const byKind = new Map(views.map((view) => [view.kind, view]));
-  const closed = new Set(Array.from(parent.querySelectorAll<HTMLDetailsElement>(".palette"))
-    .filter((box) => !box.open).map((box) => box.dataset["group"]));
+  const closed = new Set(
+    Array.from(parent.querySelectorAll<HTMLDetailsElement>(".palette"))
+      .filter((box) => !box.open).map((box) => box.dataset["group"]),
+  );
   parent.replaceChildren();
   if (target) parent.append(html("li", target.entry.name, "context-name"));
   for (const [label, kinds] of Object.entries(groups)) {
