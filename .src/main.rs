@@ -48,7 +48,7 @@ mod verification;
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use std::io::{self, BufReader, Write};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -131,7 +131,7 @@ fn said(line: impl Display) {
 /// Each message framed as the protocol's base protocol frames it, by a
 /// `Content-Length` header, through `net::rpc::content_length`.
 fn serve(mut server: Server) -> Result<u8, NetError> {
-    let mut reader = BufReader::new(io::stdin().lock());
+    let mut reader = io::stdin().lock();
     let mut writer = io::stdout().lock();
     let mut out = Vec::new();
 
