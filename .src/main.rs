@@ -6,7 +6,9 @@
 //! same `xmip_validate_v1`
 //! the desktop GUI calls, reached by loading the runtime's native library
 //! and nothing else — and answers the designer of the cluster's one file
-//! from section 10 of the same header (ADR-0064, amendment 2026-10-03).
+//! from section 10 of the same header (ADR-0064, amendment 2026-10-03), and
+//! the Work Process designer from its section 31, through the design format
+//! the server links and carries to the library (ADR-0066).
 //!
 //! The library is the one `--runtime <path>` names, and nothing else: the
 //! extension passes its `xmip.runtime.library` setting. The server finds no
@@ -27,7 +29,9 @@
 mod action;
 #[cfg(test)]
 mod built;
+mod canvas;
 mod completion;
+mod copy;
 mod designer;
 mod diagnostic;
 mod edit;
@@ -36,8 +40,8 @@ mod loader;
 mod lookup;
 mod model;
 mod process;
-mod process_design;
 mod quickfix;
+mod reading;
 mod runtime;
 mod server;
 mod settings;

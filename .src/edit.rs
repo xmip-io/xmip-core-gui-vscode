@@ -18,7 +18,14 @@ use crate::runtime::Runtime;
 /// # Errors
 /// The runtime could not be asked, or refused the edit in its own words.
 pub(crate) fn made(runtime: &Runtime, text: &str, edit: &Value) -> Result<String, Unanswered> {
-    ask(runtime, CLUSTER_EDIT_ENTRYPOINT, text, &edit.to_string())
+    let edited = ask(runtime, CLUSTER_EDIT_ENTRYPOINT, text, &edit.to_string())?;
+    // The runtime writes line feeds alone; the document keeps the ends the
+    // editor gave it, or an edit of one line would replace every line.
+    Ok(if text.contains("\r\n") {
+        edited.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        edited
+    })
 }
 
 /// Rename the entry or node at `section`, and every name standing for it.

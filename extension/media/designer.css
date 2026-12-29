@@ -1,276 +1,476 @@
-@import "./canvas.css";
+/* What the cluster designer has beside the Operations Topology, whose shapes,
+   lines, tokens and panels are its stylesheet's, xmip.css, loaded before this
+   one: the Toolbox and the Properties, docked beside it, the marks of what is unresolved or wrong, and what a
+   gesture shows. Every color is one of its tokens. */
 
-/* The cluster designer's page (ADR-0064, amendment 2026-10-03), in the
-   editor's own theme: every color is one VS Code gives the webview, so the
-   designer is light, dark or high contrast as the editor is. */
-
-body {
-    margin: 0;
-    padding: 0 12px 12px;
-    color: var(--vscode-foreground);
-    background: var(--vscode-editor-background);
-    font-family: var(--vscode-font-family);
-    font-size: var(--vscode-font-size);
+body.themed {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 0;
+    overflow: hidden;
+}
+body.vscode-high-contrast, body.vscode-high-contrast-light {
+    --line: var(--vscode-contrastBorder);
+    --muted: var(--text);
 }
 
-#bar,
-.bar {
+#bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--vscode-panel-border);
+    gap: 0.5rem;
+    padding: 0.35rem 0.875rem;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
 }
-
 #bar h1 {
-    font-size: 1.1em;
-    margin: 0 12px 0 0;
+    margin: 0 0.75rem 0 0;
+    font-size: 1rem;
 }
-
-.label {
-    color: var(--vscode-descriptionForeground);
-    margin-left: 8px;
-}
-
-input,
-select,
-textarea {
-    color: var(--vscode-input-foreground);
-    background: var(--vscode-input-background);
-    border: 1px solid var(--vscode-input-border, transparent);
-    font-family: inherit;
-    font-size: inherit;
-    padding: 2px 4px;
-}
-
-button {
-    color: var(--vscode-button-foreground);
-    background: var(--vscode-button-background);
-    border: none;
-    padding: 3px 8px;
-    cursor: pointer;
-}
-
-button:hover {
-    background: var(--vscode-button-hoverBackground);
-}
-
-button:disabled {
-    opacity: 0.5;
-    cursor: default;
-}
-
 #said {
-    min-height: 1.2em;
-    margin: 6px 0;
-    color: var(--vscode-descriptionForeground);
-}
-
-#said.refused {
-    color: var(--vscode-errorForeground);
-}
-
-main {
-    display: flex;
-    gap: 16px;
-    align-items: flex-start;
-}
-
-nav {
-    flex: 0 0 240px;
-}
-
-nav ul {
-    list-style: none;
+    min-height: 1.5em;
     margin: 0;
+    padding: 0.15rem 0.875rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+#said.refused, .refused {
+    color: var(--red);
+}
+.hint {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+.undefined {
+    margin: 0.2rem 0;
+    color: var(--burnt);
+    font-size: 0.85rem;
+}
+
+.topology-layout {
+    flex: 1 1 0;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    gap: 0.5rem;
+    min-height: 0;
+}
+.topology-canvas {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.topology-viewport {
+    place-items: start;
+    height: auto;
+    outline: none;
+    background: var(--paper);
+    touch-action: none;
+}
+.topology-viewport.panning {
+    cursor: grabbing;
+}
+
+/* The Toolbox and the Properties, each filling the view it is docked in. */
+body.themed.docked {
+    padding: 0.6rem;
+    background: var(--paper);
+}
+body.docked :is(#kinds, #view) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+}
+body.docked #view {
+    align-self: stretch;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+}
+body.docked #said {
     padding: 0;
 }
-
-nav ul ul {
-    padding-left: 12px;
+body.docked #said:empty {
+    display: none;
 }
-
-nav button {
+#find {
     width: 100%;
-    text-align: left;
-    color: var(--vscode-foreground);
-    background: transparent;
+    margin-bottom: 0.4rem;
 }
-
-nav button:hover {
-    background: var(--vscode-list-hoverBackground);
+#seek {
+    flex: 0 1 13rem;
+    min-width: 7rem;
 }
-
-nav .chosen > button {
-    color: var(--vscode-list-activeSelectionForeground);
-    background: var(--vscode-list-activeSelectionBackground);
+#sought:empty {
+    display: none;
 }
-
-#view {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-#view h2 {
-    font-size: 1.1em;
-}
-
-.undefined {
-    color: var(--vscode-editorWarning-foreground);
-}
-
-.fields td {
-    padding: 2px 6px 2px 0;
-    vertical-align: middle;
-}
-
-.fields input {
-    min-width: 18em;
-    font-family: var(--vscode-editor-font-family);
-}
-
-.drawing {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
-}
-
-#canvas {
-    flex: 0 0 auto;
-    border: 1px solid var(--vscode-panel-border);
-}
-
-#side {
-    flex: 1 1 360px;
-    min-width: 360px;
-    max-width: 560px;
-}
-
-.node rect {
-    fill: var(--vscode-editorWidget-background);
-    stroke: var(--vscode-editorWidget-border, var(--vscode-panel-border));
-    stroke-width: 1;
-}
-
-.node {
+.toolbox summary {
+    padding: 0.25rem 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
     cursor: pointer;
 }
-
-.node.subscription rect {
-    stroke-dasharray: 4 2;
-}
-
-.node.selected rect {
-    stroke: var(--vscode-focusBorder);
-    stroke-width: 2;
-    stroke-dasharray: none;
-}
-
-.node.reachable rect {
-    stroke: var(--vscode-focusBorder);
-}
-
-/* A box reached by the keyboard shows it, in the editor's focus color. */
-.node:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
-}
-
-.node:focus-visible rect {
-    stroke-width: 2;
-}
-
-.node text {
-    fill: var(--vscode-foreground);
-}
-
-.node .caption {
-    fill: var(--vscode-descriptionForeground);
-    font-size: 0.85em;
-}
-
-.node .name {
-    font-weight: 600;
-}
-
-.node .summary {
-    font-family: var(--vscode-editor-font-family);
-    font-size: 0.85em;
-}
-
-/* A node that takes large Messages: said in words on the box, its edge
-   doubled as a second cue, never a color alone. */
-.node.large rect {
-    stroke-width: 2;
-}
-
-.node .large {
-    fill: var(--vscode-descriptionForeground);
-    font-size: 0.85em;
-    font-style: italic;
-}
-
-.edge {
-    fill: none;
-    stroke: var(--vscode-foreground);
-    stroke-width: 1.5;
-}
-
-.edge.publishes {
-    stroke: var(--vscode-descriptionForeground);
-    stroke-dasharray: 3 3;
-    stroke-width: 1;
-}
-
-.edge.gathers {
-    stroke-dasharray: 6 3;
-}
-
-.arrowhead {
-    fill: var(--vscode-foreground);
-}
-
-.group {
-    border: 1px solid var(--vscode-panel-border);
-    margin: 4px 0;
-    padding: 4px 8px;
-}
-
-.not {
-    border-left: 3px solid var(--vscode-focusBorder);
-    padding-left: 6px;
-    margin: 4px 0;
-}
-
-.row {
+.tool {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 3px 0;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.2rem 0.4rem;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: grab;
+}
+.tool:hover, .tool:focus-visible {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+    outline: none;
+}
+.tool span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tool .mark {
+    flex: none;
+    width: 20px;
+    height: 12px;
+    background: var(--paper);
+    border: 1.5px solid var(--muted);
+    border-radius: 5px;
+}
+.tool.armed {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+}
+.tool .mark.party {
+    border-radius: 6px;
+    border-style: double;
 }
 
-.row input {
-    flex: 1 1 6em;
-    min-width: 5em;
+/* What the panels are changed in. */
+input, select, textarea {
+    min-width: 0;
+    padding: 0.2rem 0.4rem;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.85rem;
+    background: var(--ground);
+    border: 1px solid var(--line);
+    border-radius: 4px;
 }
-
-legend {
-    display: flex;
-    gap: 4px;
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+    border-color: var(--accent);
+    outline: 1px solid var(--accent);
 }
-
-.actions {
-    display: flex;
-    gap: 6px;
-    margin: 8px 0;
-}
-
 textarea {
     width: 100%;
-    box-sizing: border-box;
-    font-family: var(--vscode-editor-font-family);
+    min-height: 5rem;
+    font-family: ui-monospace, monospace;
+}
+#view button, #issues button {
+    padding: 0.2rem 0.6rem;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    background: var(--ground);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    cursor: pointer;
+}
+#view button:hover, #issues button:hover {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+}
+#view button:disabled {
+    opacity: 0.5;
+}
+#view h2 {
+    margin: 0;
+}
+#view h2 + p {
+    margin: 0 0 0.6rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+#view h3 {
+    overflow-wrap: anywhere;
+}
+.property {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0.25rem 0;
+}
+.property > span:first-child {
+    color: var(--muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+.property.missing > span:first-child {
+    color: var(--burnt);
+}
+.property .value {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+.property .value > input {
+    flex: 1 1 6rem;
+}
+.properties > select {
+    width: 100%;
+    margin-top: 0.4rem;
+}
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.75rem 0;
+}
+.keys dt {
+    color: var(--text);
+}
+.group, #view fieldset {
+    margin: 0.3rem 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+.group legend, .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+.row {
+    margin: 0.3rem 0;
+}
+.row input {
+    flex: 1 1 5rem;
+}
+.not {
+    padding-left: 0.4rem;
+    border-left: 3px solid var(--accent);
+}
+.resource-mark.actual {
+    color: var(--green);
+}
+.resource-mark.mockup {
+    color: var(--burnt);
+}
+#issues {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-height: 7rem;
+    padding: 0 0.875rem;
+    overflow-y: auto;
+}
+#issues:not(:empty) {
+    padding-block: 0.3rem;
+}
+#issues button {
+    text-align: left;
+}
+#issues .error {
+    color: var(--red);
+}
+#issues .open {
+    color: var(--burnt);
+}
+#bar .left {
+    border-color: var(--red);
+}
+#view .reached {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
-.hint {
-    color: var(--vscode-descriptionForeground);
+/* What a part lacks, and what the text has wrong, where the Topology shows a
+   mood: said by the dot, the outline, the badge and the tooltip. */
+.topology-node {
+    cursor: move;
+}
+.topology-node .node-state {
+    fill: var(--muted);
+}
+.topology-node.unresolved .node-body {
+    stroke: var(--yellow);
+    stroke-dasharray: 6 4;
+}
+.topology-node.unresolved .node-state, .topology-node.unresolved .storage-badge path {
+    fill: var(--yellow);
+}
+.topology-node.unresolved .storage-badge text {
+    fill: var(--ink);
+}
+.topology-node.wrong .node-body {
+    stroke: var(--red);
+}
+.topology-node.wrong .node-state, .topology-node.wrong .storage-badge path {
+    fill: var(--red);
+}
+.topology-node.selected .node-body, .topology-node:focus-visible .node-body {
+    stroke: var(--accent);
+    stroke-width: 3.5;
+}
+.topology-focus .unresolved {
+    fill: var(--burnt);
+}
+.topology-focus [role="button"] {
+    cursor: pointer;
+    outline: none;
+}
+.topology-focus [role="button"]:focus-visible, .topology-focus.selected .focus-label {
+    text-decoration: underline;
+}
+.topology-focus.selected .focus-frame {
+    stroke: var(--accent);
+}
+
+/* The lines: what a part uses shows only for what is selected. */
+.topology-link .link-hit {
+    outline: none;
+}
+.topology-link.operates:not(.touched, .selected) {
+    display: none;
+}
+.topology-link.publish-consume .link-line {
+    stroke-width: 2;
+}
+.topology-link.publish-consume .link-figure {
+    fill: var(--muted);
+}
+.topology-link.crowded:not(:hover, :focus-within) .link-figure {
+    display: none;
+}
+.topology-link.touched .link-line {
+    opacity: 1;
+}
+.topology-link.selected .link-line {
+    stroke: var(--accent);
+    stroke-width: 3.5;
+    opacity: 1;
+}
+.topology-link.wrong .link-line {
+    stroke: var(--red);
+}
+.line-end {
+    fill: var(--paper);
+    stroke: var(--accent);
+    stroke-width: 2.5;
+    cursor: grab;
+}
+
+/* What a gesture shows: the edge a line is drawn from, the parts that take
+   what is held, lit, and the others dimmed. */
+.edge-handle {
+    fill: var(--accent);
+    stroke: var(--paper);
+    stroke-width: 2;
+    opacity: 0;
+    cursor: crosshair;
+}
+.topology-node:hover .edge-handle, .topology-node.selected .edge-handle {
+    opacity: 1;
+}
+.placing .topology-node:not(.takes),
+.placing .topology-link,
+.seeking .topology-node:not(.sought),
+.seeking .topology-link:not(.sought) {
+    opacity: 0.3;
+}
+.seeking .topology-link.sought .link-figure {
+    display: inline;
+}
+.placing .topology-node.takes .node-body, .seeking .topology-node.sought .node-body {
+    stroke: var(--accent);
+    stroke-width: 3;
+    stroke-dasharray: none;
+}
+.placing .topology-node.aimed .node-body {
+    fill: var(--accent-tint);
+    stroke-width: 4.5;
+}
+.drawn-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.5;
+    pointer-events: none;
+}
+.marquee {
+    fill: var(--accent);
+    fill-opacity: 0.12;
+    stroke: var(--accent);
+    pointer-events: none;
+}
+.naming {
+    position: absolute;
+    z-index: 4;
+    font-weight: 700;
+    text-align: center;
+    background: var(--paper);
+}
+
+.topology-legend-items i {
+    display: inline-block;
+    width: 1.6rem;
+    vertical-align: middle;
+    border-top: 2.5px solid var(--accent);
+}
+.legend-subscription i {
+    border-color: var(--orange);
+}
+.legend-uses i {
+    border-top: 1.5px solid var(--muted);
+}
+.legend-unresolved i {
+    border-top: 2.5px dashed var(--yellow);
+}
+.legend-wrong i {
+    border-color: var(--red);
+}
+
+/* What runs where: the way shown, and the frame a part would be let go in. */
+.act[aria-pressed="true"] {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+}
+.topology-focus.aimed .focus-frame {
+    stroke: var(--accent);
+    stroke-width: 2.5;
+}
+
+/* A Work Process opened in place: its drawing where the canvas was, and the
+   way back in the bar. */
+#path {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+/* Over the stylesheet's rule that only the topology's layout grows. */
+body.themed.inside > main.process {
+    flex: 1 1 0;
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+    margin: 0;
+    padding: 0.5rem 0.875rem;
+}
+body.themed.inside > #undrawn {
+    flex: 1 1 0;
+    padding: 1.5rem 0.875rem;
+    color: var(--muted);
+}
+body.themed:not(.inside) :is(#path, #compile, main.process, #undrawn),
+body.inside :is(#title, #ways, #arrange, #line, #seek, #sought, #settings, #text),
+body.inside :is(.topology-layout, #issues),
+body.undrawn :is(#compile, main.process),
+body.inside:not(.undrawn) #undrawn {
+    display: none;
 }

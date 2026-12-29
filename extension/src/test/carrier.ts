@@ -12,8 +12,8 @@ interface Asked {
 
 /**
  * A language client that answers each method from `answers`: a value is
- * the server's answer, a refusal included; an Error is a request that
- * failed on its way.
+ * the server's answer, a refusal included, or what a function makes of the
+ * parameters; an Error is a request that failed on its way.
  */
 export class ScriptedClient {
   readonly asked: Asked[] = [];
@@ -28,7 +28,8 @@ export class ScriptedClient {
     params: Record<string, unknown>,
   ): Promise<unknown> {
     this.asked.push({ method: type.method, params });
-    const answer = this.#answers[type.method];
+    const given = this.#answers[type.method];
+    const answer: unknown = typeof given === "function" ? given(params) : given;
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
   }
 }
@@ -53,7 +54,24 @@ export const webview = {
   },
 };
 
-export const panel = { webview, onDidDispose: () => ({ dispose(): void {} }) };
+export const panel = {
+  webview,
+  active: true,
+  visible: true,
+  onDidDispose: () => ({ dispose(): void {} }),
+  onDidChangeViewState: () => ({ dispose(): void {} }),
+  reveal(): void {},
+};
+
+/** What the extension remembers of a workspace. */
+export const memory = {
+  held: new Map<string, unknown>(),
+  get: (key: string) => memory.held.get(key),
+  update: (key: string, value: unknown) => {
+    memory.held.set(key, value);
+    return Promise.resolve();
+  },
+};
 
 /** The message `message` sent by the webview. */
 export function send(message: unknown): void {

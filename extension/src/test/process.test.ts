@@ -10,22 +10,29 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { panel, posted, ScriptedClient, send, settled, webview } from "./carrier.js";
-import { applied, scripted, Uri, written } from "./vscode.js";
+import { memory, panel, posted, ScriptedClient, send, settled, webview } from "./carrier.js";
+import { applied, documents, scripted, Uri, written } from "./vscode.js";
 
 const { ProcessDesigner } = await import("../process.js");
+const { Docked } = await import("../docked.js");
+const docked = new Docked(
+  { path: "/extension" } as unknown as vscode.Uri,
+  memory as unknown as vscode.Memento,
+);
 
 const document = {
   uri: Uri.joinPath({ path: "/designs" }, "orders.bpmn"),
   version: 1,
   getText: () => "<bpmn:definitions/>",
 };
+documents.set(document.uri.toString(), document);
 
 /** The designer opened over `document`, its client `client`. */
 function designer(client: ScriptedClient | undefined): void {
   const made = new ProcessDesigner(
     { path: "/extension" } as unknown as vscode.Uri,
     () => client as unknown as LanguageClient | undefined,
+    docked,
   );
   made.resolveCustomTextEditor(
     document as unknown as vscode.TextDocument,
@@ -37,7 +44,10 @@ void test("the page loads the process script and stylesheet by nonce, nothing in
   designer(new ScriptedClient({}));
 
   assert.match(webview.html, /src="webview:\/extension\/out\/webview\/process\.js"/);
-  assert.match(webview.html, /href="webview:\/extension\/media\/process\.css"/);
+  for (const style of ["out/webview/xmip", "media/process", "media/designer"]) {
+    assert.ok(webview.html.includes(`href="webview:/extension/${style}.css"`), style);
+  }
+  assert.match(webview.html, /<body class="themed inside">/);
   assert.match(webview.html, /<title>Xmip Work Process designer<\/title>/);
   assert.doesNotMatch(webview.html, /<script(?![^>]*src=)/);
 });
@@ -52,7 +62,10 @@ void test("ready asks for the design as drawn and posts it", async () => {
   await settled();
 
   assert.equal(client.asked[0]?.params["text"], document.getText());
-  assert.deepEqual(posted, [{ type: "diagram", answer: drawn }]);
+  assert.deepEqual(posted, [
+    { type: "diagram", answer: drawn },
+    { type: "ports", version: 1 },
+  ], "with no cluster design to find ports in");
 });
 
 void test("an edit is the server's text edit, applied to the design", async () => {
@@ -65,7 +78,7 @@ void test("an edit is the server's text edit, applied to the design", async () =
   const client = new ScriptedClient({ "xmip/processEdit": answer });
   designer(client);
 
-  send({ type: "edit", edit });
+  send({ type: "process", edit });
   await settled();
 
   assert.deepEqual(client.asked[0]?.params["edit"], edit);

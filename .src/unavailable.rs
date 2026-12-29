@@ -44,6 +44,8 @@ pub(crate) enum Unavailable {
     NoJson(serde_json::Error),
     /// The catalogue answered text that is no JSON.
     CatalogueNotJson(serde_json::Error),
+    /// The library refused a design format this server carries.
+    NotCarried(String),
 }
 
 impl Display for Unavailable {
@@ -76,6 +78,9 @@ impl Display for Unavailable {
             Self::Answered(status) => write!(f, "{ROLE_WORDS_ENTRYPOINT} answered {status}"),
             Self::NoJson(cause) => write!(f, "the runtime answered no JSON: {cause}"),
             Self::CatalogueNotJson(cause) => write!(f, "the catalogue is not JSON: {cause}"),
+            Self::NotCarried(refusal) => {
+                write!(f, "the runtime refused a design format: {refusal}")
+            }
         }
     }
 }
@@ -88,7 +93,11 @@ impl Error for Unavailable {
                 Some(cause)
             }
             Self::NoJson(cause) | Self::CatalogueNotJson(cause) => Some(cause),
-            Self::NotNamed | Self::NoLibrary(_) | Self::Unloaded | Self::Answered(_) => None,
+            Self::NotNamed
+            | Self::NoLibrary(_)
+            | Self::Unloaded
+            | Self::Answered(_)
+            | Self::NotCarried(_) => None,
         }
     }
 }

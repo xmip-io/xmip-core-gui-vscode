@@ -7,13 +7,19 @@
 // the text editor and the designer are two views of one document and stay
 // in step both ways.
 
+import { isAbsolute } from "node:path";
 import * as vscode from "vscode";
-import type { LanguageClient, RequestParam, RequestType } from "vscode-languageclient/node";
-import { applied, asked, request } from "./asking.js";
+import type { LanguageClient } from "vscode-languageclient/node";
+import { applied, asked, filtered, type FromFilter, refuse, request } from "./asking.js";
+import { dockBar, type Docked } from "./docked.js";
+import { Drawing, drawingBody, type FromDrawing, scaleBar } from "./drawing.js";
+import { begun, chosen, found, type Opened } from "./inplace.js";
 import { liveCheck } from "./liveCheck.js";
-import { opened, type Page } from "./panel.js";
-import type { TextEdit } from "./requests.js";
-import { type Answer, edit, filterStructure, filterText, type Refusal, views } from "./requests.js";
+import type { Page } from "./page.js";
+import { opened } from "./panel.js";
+import { Places } from "./places.js";
+import { edit, gesture, ports, publish, views } from "./requests.js";
+import { Steps } from "./steps.js";
 import { Session } from "./verification.js";
 
 /** The custom editor's view type, as package.json contributes it. */
@@ -21,75 +27,171 @@ export const viewType = "xmip.clusterDesigner";
 
 /** What the webview sends. */
 type FromView =
-  | { readonly type: "ready" }
+  | { readonly type: "ready" | "show"; readonly shown: string }
   | { readonly type: "verify"; readonly version: number; readonly id: number }
+  | FromDrawing
+  | { readonly type: "open"; readonly of: Opened }
+  | { readonly type: "begin" | "choose"; readonly of: Opened; readonly version: number }
+  | { readonly type: "leave" }
   | { readonly type: "text"; readonly line?: number }
-  | { type: "edit"; edit: unknown; version: number; then?: object }
-  | { readonly type: "filterText"; readonly structure: unknown; ticket?: number }
-  | { readonly type: "filterStructure"; readonly filter: string; ticket?: number };
+  | { readonly type: "publish"; readonly version: number }
+  | { readonly type: "edit"; readonly edit: unknown; readonly version: number }
+  | { readonly type: "gesture"; readonly gesture: unknown; readonly version: number }
+  | { readonly type: "paste"; readonly at: unknown; readonly version: number }
+  | FromFilter;
 
-/** The cluster designer's page: its bar, its status line, its kinds and its view. */
+/** The cluster designer's page: its bar, its status line, its canvas and its problems. */
 const clusterPage: Page = {
   script: "designer.js",
-  style: "designer.css",
+  styles: ["out/webview/xmip.css", "media/process.css", "media/designer.css"],
   title: "Xmip cluster designer",
-  body: `<header id="bar"><h1 id="title">Xmip cluster</h1></header>
-<p id="said" role="status"></p>
-<main class="studio">
-  <nav aria-label="Toolboxes">
-    <h2>Toolboxes</h2>
-    <input id="find" type="search" placeholder="Find an artifact" aria-label="Find an artifact">
-    <ul id="kinds"></ul>
+  body: `<header id="bar">
+  <h1 id="title">Xmip cluster</h1>
+  <nav id="path" aria-label="Where you are">
+    <button type="button" class="act" id="leave" title="Back to the design (Escape)"></button>
+    <span aria-hidden="true">›</span> <strong id="inside"></strong>
   </nav>
-  <section id="board" aria-label="Cluster canvas"></section>
-  <section id="view" aria-label="Properties"></section>
+  <button type="button" class="act" id="compile"
+    title="Compile the drawing into its Work Process unit">Compile</button>
+  ${scaleBar}
+  <div class="view-scale" id="ways" role="group" aria-label="What the canvas shows">
+    <button type="button" class="act" id="show-design"
+      title="The design: what is received, worked on and sent">Design</button>
+    <button type="button" class="act" id="show-nodes"
+      title="The nodes, and what runs on each">Nodes</button>
+  </div>
+  <button type="button" class="act" id="arrange" title="Arrange every part (A)">Arrange</button>
+  <button type="button" class="act" id="line"
+    title="Draw a line from the selected part (L)">Line</button>
+  <input id="seek" type="search" placeholder="Find in the design" aria-label="Find in the design"
+    title="Find a part by its name, kind or transport (Ctrl+F). Enter goes to the next">
+  <output id="sought" class="hint" aria-live="polite"></output>
+  <select id="settings" class="act" aria-label="Settings"></select>
+  <button type="button" class="act" id="text">Open text beside</button>
+  <button type="button" class="act" id="publish">Publish</button>
+  ${dockBar}
+</header>
+<p id="said" role="status"></p>
+<main class="topology-layout">
+  <section id="board" class="topology-canvas" aria-label="Cluster canvas">
+    <div id="viewport" class="topology-viewport" tabindex="-1"></div>
+    <details class="topology-legend">
+      <summary title="Explain the lines and marks of the canvas">Legend</summary>
+      <div class="topology-legend-items">
+        <span class="legend-flow"><i></i> The way a Message goes</span>
+        <span class="legend-subscription"><i></i> Subscription</span>
+        <span class="legend-uses"><i></i> Uses, shown for what is selected</span>
+        <span class="legend-unresolved"><i></i> Something still open</span>
+        <span class="legend-wrong"><i></i> A problem that keeps it from being published</span>
+      </div>
+    </details>
+  </section>
 </main>
+${drawingBody}
+<section id="undrawn">
+  <p>This Work Process has no drawing beside the design yet.</p>
+  <button type="button" class="act" id="begin">Draw it</button>
+  <button type="button" class="act" id="choose">Choose a drawing…</button>
+</section>
 <section id="issues" aria-label="Problems" aria-live="polite"></section>`,
 };
+
+/** One design open on one panel. */
+interface Desk {
+  readonly document: vscode.TextDocument;
+  readonly panel: vscode.WebviewPanel;
+  readonly session: Session;
+  readonly places: Places;
+  readonly steps: Steps;
+  /** The Work Process opened in place, where one is. */
+  drawing: Drawing | undefined;
+  /** Its part on the canvas, whose ports are shown beside its drawing. */
+  inside: string | undefined;
+  /** What the canvas shows: the design, or what runs where. */
+  shown: string;
+  /** What is being done, so that one gesture is whole before the next. */
+  doing: Promise<void>;
+}
 
 export class ClusterDesigner implements vscode.CustomTextEditorProvider {
   readonly #extension: vscode.Uri;
   readonly #client: () => LanguageClient | undefined;
 
-  constructor(extension: vscode.Uri, client: () => LanguageClient | undefined) {
+  readonly #docked: Docked;
+
+  constructor(
+    extension: vscode.Uri,
+    client: () => LanguageClient | undefined,
+    docked: Docked,
+  ) {
     this.#extension = extension;
     this.#client = client;
+    this.#docked = docked;
   }
 
   resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
     const webview = panel.webview;
-    const listener = vscode.languages.onDidChangeDiagnostics((change) => {
-      if (change.uris.some((uri) => uri.toString() === document.uri.toString())) {
-        void this.#diagnostics(document, webview);
-      }
-    });
+
     const session = new Session(() => vscode.workspace.isTrusted, liveCheck(this.#client));
+    const places = new Places(document.uri);
+    const desk: Desk = {
+      document,
+      panel,
+      session,
+      places,
+      steps: new Steps(document),
+      drawing: undefined,
+      inside: undefined,
+      shown: "design",
+      doing: Promise.resolve(),
+    };
     panel.onDidDispose(() => {
-      listener.dispose();
       session.clear();
     });
-    opened(this.#extension, document, panel, clusterPage, {
-      drawn: async () => {
+    opened(this.#extension, document, panel, clusterPage, this.#docked, {
+      drawn: async (reason) => {
+        await desk.steps.changed(reason);
         session.clear();
         await webview.postMessage({ type: "invalidate" });
-        await this.#views(document, webview, session);
+        await this.#views(desk);
       },
-      received: (message: FromView) => this.#received(document, webview, message, session),
+      beside: async (uri) => {
+        if (desk.drawing?.is(uri) === true) await desk.drawing.drawn();
+      },
+      received: (message: FromView) => this.#received(desk, message),
     });
   }
 
   /** One message from the webview, answered by the server. */
-  async #received(
-    document: vscode.TextDocument,
-    webview: vscode.Webview,
-    message: FromView,
-    session: Session,
-  ): Promise<void> {
+  async #received(desk: Desk, message: FromView): Promise<void> {
+    const { document, session } = desk;
+    const webview = desk.panel.webview;
     switch (message.type) {
       case "ready":
-        return this.#views(document, webview, session);
+      case "show":
+        desk.shown = message.shown;
+        return this.#views(desk);
       case "verify":
         return session.verify(document, webview, message.version, message.id);
+      case "open":
+        return this.#next(desk, async () => {
+          const at = await found(document.uri, message.of, this.#client());
+          await this.#open(desk, message.of, at);
+        });
+      case "begin":
+      case "choose": {
+        const { type, of, version } = message;
+        return this.#next(desk, () => this.#draw(desk, type, of, version));
+      }
+      case "leave":
+        desk.drawing = desk.inside = undefined;
+        return;
+      case "process":
+      case "compile": {
+        const { drawing } = desk;
+        if (drawing !== undefined) await this.#next(desk, () => drawing.received(message));
+        return;
+      }
       case "text": {
         const line = message.line;
         const selection = line !== undefined && Number.isInteger(line)
@@ -103,59 +205,153 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
         return;
       }
       case "edit":
-        if (message.version !== document.version) {
-          await webview.postMessage({ type: "refused", reason: "Text changed. Retry the edit." });
-          return;
-        }
-        return this.#edit(document, webview, message.edit, message.then);
+        if (await this.#stale(desk, message.version)) return;
+        return this.#edit(document, webview, message.edit);
+      case "publish":
+        return this.#next(desk, () => this.#publish(desk, message.version));
+      case "gesture":
+        return this.#next(desk, () => this.#gesture(desk, message.gesture, message.version));
+      case "paste":
+        return this.#next(desk, async () => {
+          const clip = await vscode.env.clipboard.readText();
+          await this.#gesture(desk, { paste: { clip, at: message.at } }, message.version);
+        });
       case "filterText":
-        return this.#ask(
-          webview,
-          filterText,
-          { structure: message.structure },
-          "filterText",
-          message.ticket,
-        );
       case "filterStructure":
-        return this.#ask(
-          webview,
-          filterStructure,
-          { filter: message.filter },
-          "filterStructure",
-          message.ticket,
-        );
+        return filtered(this.#client(), webview, message);
       default:
         return message satisfies never;
     }
   }
 
+  /** The Work Process `one` shown in place, as `at` draws it; none is said so. */
+  async #open(desk: Desk, one: Opened, at: vscode.Uri | undefined): Promise<void> {
+    const webview = desk.panel.webview;
+    desk.drawing = at === undefined
+      ? undefined
+      : new Drawing(at, webview, this.#client, desk.steps);
+    const file = at === undefined ? {} : { file: vscode.workspace.asRelativePath(at, false) };
+    await webview.postMessage({ type: "opened", id: one.id, ...file });
+    desk.inside = at === undefined ? undefined : one.id;
+    await desk.drawing?.drawn();
+    await this.#ports(desk);
+  }
+
+  /** The ports of the Work Process opened in place, as the design has them now. */
+  async #ports(desk: Desk): Promise<void> {
+    const { document, inside } = desk;
+    if (inside === undefined) return;
+    const version = document.version;
+    const params = { ...request(document), places: await desk.places.read(), of: { id: inside } };
+    const webview = desk.panel.webview;
+    const answer = await asked(this.#client(), webview, ports, params);
+    if (answer === undefined || version !== document.version || inside !== desk.inside) return;
+    const told = answer.ports === null ? {} : { answer: answer.ports };
+    await webview.postMessage({ type: "ports", ...told, version });
+  }
+
+  /** The Work Process `one` drawn in a file begun or chosen for it, and opened. */
+  async #draw(desk: Desk, how: "begin" | "choose", one: Opened, version: number): Promise<void> {
+    const { document } = desk;
+    const webview = desk.panel.webview;
+    if (await this.#stale(desk, version)) return;
+    if (document.isUntitled) {
+      return refuse(webview, "Save the design first: a drawing stands beside it.");
+    }
+    const file = how === "begin"
+      ? await begun(document.uri, one, this.#client(), webview)
+      : await chosen(document.uri, webview);
+    if (file === undefined) return;
+    await this.#gesture(desk, { draw: { id: one.id, file } }, document.version);
+    const drawn = { ...one, drawing: file };
+    await this.#open(desk, drawn, await found(document.uri, drawn, this.#client()));
+  }
+
+  /** `work` done once what is being done to the design is. */
+  #next(desk: Desk, work: () => Promise<void>): Promise<void> {
+    const doing = desk.doing.then(work);
+    desk.doing = doing.catch(() => {});
+    return doing;
+  }
+
+  /** Whether the page shows an older text than the document has, which it is told. */
+  async #stale(desk: Desk, version: number): Promise<boolean> {
+    if (desk.steps.still(version)) return false;
+    await refuse(desk.panel.webview, "Text changed. Retry the edit.");
+    return true;
+  }
+
+  /** What was done on the canvas, made to the text and the places as the server says. */
+  async #gesture(desk: Desk, done: unknown, version: number): Promise<void> {
+    const { document, places, steps } = desk;
+    const webview = desk.panel.webview;
+    if (await this.#stale(desk, version)) return;
+    const now = document.version;
+    const input = request(document);
+    const before = await places.read();
+    const params = { ...input, places: before, view: desk.shown, gesture: done };
+    const answer = await asked(this.#client(), webview, gesture, params);
+    if (answer === undefined || await this.#stale(desk, version)) return;
+    if (answer.clip !== undefined) {
+      await vscode.env.clipboard.writeText(answer.clip);
+      return;
+    }
+    const { selected, naming } = answer;
+    await webview.postMessage({ type: "gestured", selected, ...(naming && { naming }) });
+    if (answer.places !== undefined) await places.write(answer.places);
+    if (answer.edit !== undefined) return applied(document, webview, now, answer.edit);
+    const after = answer.places;
+    if (after === undefined) return this.#views(desk);
+    await steps.did({ undo: () => places.write(before), redo: () => places.write(after) });
+    // An empty design tells of no step in it.
+    if (input.text === "") await this.#views(desk);
+  }
+
   /** The cluster's file, view by view, as the server answers it. */
-  async #views(
-    document: vscode.TextDocument,
-    webview: vscode.Webview,
-    session: Session,
-  ): Promise<void> {
+  async #views(desk: Desk): Promise<void> {
+    const { document, session } = desk;
+    const webview = desk.panel.webview;
     session.clear();
     // The file as the editor names it, for the cluster's tooltip.
     const file = vscode.workspace.asRelativePath(document.uri, false);
     const version = document.version;
-    const answer = await asked(this.#client(), webview, views, { ...request(document), file });
+    const places = await desk.places.read();
+    const params = { ...request(document), file, places, view: desk.shown };
+    const answer = await asked(this.#client(), webview, views, params);
     if (version === document.version && answer !== undefined) {
       const snapshot = session.load(version, answer);
       await webview.postMessage({ type: "views", answer: snapshot, version });
+      await this.#ports(desk);
     }
-    await this.#diagnostics(document, webview);
   }
 
-  async #diagnostics(document: vscode.TextDocument, webview: vscode.Webview): Promise<void> {
-    const issues = vscode.languages.getDiagnostics(document.uri)
-      .filter((item) => item.severity <= vscode.DiagnosticSeverity.Warning)
-      .map((item) => ({
-        line: item.range.start.line,
-        error: item.severity === vscode.DiagnosticSeverity.Error,
-        message: item.message,
-      }));
-    await webview.postMessage({ type: "issues", issues });
+  /**
+   * The design saved and given to its cluster's nodes: the runtime signs each
+   * node's slice, and refuses while it finds a problem.
+   */
+  async #publish(desk: Desk, version: number): Promise<void> {
+    const { document } = desk;
+    const webview = desk.panel.webview;
+    if (await this.#stale(desk, version)) return;
+    const settings = vscode.workspace.getConfiguration("xmip");
+    const directory = settings.get<string>("slice.directory", "").trim();
+    if (!vscode.workspace.isTrusted) {
+      return refuse(webview, "Trust this workspace to publish a design from it.");
+    }
+    if (!isAbsolute(directory)) {
+      return refuse(
+        webview,
+        "Set xmip.slice.directory to the folder the nodes take their design from.",
+      );
+    }
+    if (document.isDirty && !await document.save()) {
+      return refuse(webview, "The design was not saved, so it was not published.");
+    }
+    if (await this.#stale(desk, version)) return;
+    const params = { ...request(document), directory };
+    const answer = await asked(this.#client(), webview, publish, params);
+    if (answer === undefined) return;
+    await webview.postMessage({ type: "published", nodes: answer.nodes, directory });
   }
 
   /** An edit the webview asked for, made to the text as the server says. */
@@ -163,52 +359,10 @@ export class ClusterDesigner implements vscode.CustomTextEditorProvider {
     document: vscode.TextDocument,
     webview: vscode.Webview,
     change: unknown,
-    then?: object,
   ): Promise<void> {
     const version = document.version;
-    const input = request(document);
-    const client = this.#client();
-    const first = await asked(client, webview, edit, { ...input, edit: change });
-    if (!first) return;
-    if (!then) return applied(document, webview, version, first);
-
-    // Stage both edits in memory. A rejected filter must never leave the
-    // initial match-all Subscription in the open or auto-saved document.
-    const text = revised(input.text, first);
-    const second = await asked(client, webview, edit, { ...input, text, edit: then });
-    if (!second) return;
-    const lines = input.text.split("\n");
-    const start = { line: 0, character: 0 };
-    const end = { line: lines.length - 1, character: lines.at(-1)!.length };
-    await applied(document, webview, version, {
-      range: { start, end },
-      newText: revised(text, second),
-    });
+    const params = { ...request(document), edit: change };
+    const answer = await asked(this.#client(), webview, edit, params);
+    if (answer !== undefined) await applied(document, webview, version, answer);
   }
-
-  /** Ask the server and post what it answered to the webview as `type`. */
-  async #ask<P>(
-    webview: vscode.Webview,
-    method: RequestType<P, Answer | Refusal, void>,
-    params: NoInfer<RequestParam<P>>,
-    type: string,
-    ticket?: number,
-  ): Promise<void> {
-    const answer = await asked(this.#client(), webview, method, params);
-    if (answer !== undefined) {
-      await webview.postMessage({ type, answer, ...(ticket !== undefined && { ticket }) });
-    }
-  }
-}
-
-// LSP character offsets and JavaScript string offsets both count UTF-16 units.
-function revised(text: string, change: TextEdit): string {
-  const { start, end } = change.range;
-  const lines = text.split("\n");
-  function offset(position: typeof start) {
-    if (position.line >= lines.length) return text.length;
-    return lines.slice(0, position.line).reduce((n, line) => n + line.length + 1, 0)
-      + position.character;
-  }
-  return text.slice(0, offset(start)) + change.newText + text.slice(offset(end));
 }

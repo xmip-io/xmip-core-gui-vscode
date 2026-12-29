@@ -2,10 +2,10 @@
 //! to answer the designer.
 //!
 //! This is the server's one route to Xmip: `xmip_validate_v1` and section
-//! 10's designer exports (ADR-0064) as `include/xmip_operate.h` declares
-//! them, reached through the C ABI exactly as the desktop GUI reaches it
-//! through `Xmip.Operate` (ADR-0014, amendment 2026-09-10). The server does not
-//! link the runtime's crates and the extension does not run the `xmip`
+//! 10's and 31's designer exports (ADR-0064, ADR-0066) as
+//! `include/xmip_operate.h` declares them, reached through the C ABI exactly as the
+//! desktop GUI reaches it through `Xmip.Operate` (ADR-0014, amendment
+//! 2026-09-10). The server does not link the runtime's crates and the extension does not run the `xmip`
 //! command; the boundary is the header, and this file is the only one that
 //! crosses it, so it is the only one that lowers the workspace's
 //! `unsafe_code` lint.
@@ -21,20 +21,22 @@
               gives it; nothing in Rust can check either"
 )]
 
-use std::borrow::Cow;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use xcore::lock::Locked;
 
 use abi::ffi::{Str, status};
 use abi::operate::catalogue::{CatalogueFn, TECHNOLOGY_CATALOGUE_ENTRYPOINT};
 use abi::operate::design::DesignFn;
+use abi::operate::module_probe::{MODULE_CARRY_ENTRYPOINT, ModuleCarryFn};
 use abi::operate::rule::{ROLE_WORDS_ENTRYPOINT, RoleWordsFn};
 use abi::operate::{ValidateFn, XMIP_VALIDATE_ENTRYPOINT};
 use libloading::{Library, Symbol};
+use process_bpmn::Bpmn;
 
+use crate::copy::{sweep_copies, temporary_copy_path};
+use crate::reading::Held;
 use crate::unavailable::Unavailable;
 
 /// The export the header names for validation, section 6, as the binding
@@ -76,9 +78,10 @@ pub(crate) struct Runtime {
     copy: PathBuf,
     source: PathBuf,
     gate: Mutex<()>,
+    /// The longest answer it gave, which the next is given room for.
+    room: AtomicUsize,
+    held: Held,
 }
-
-static COPIES: AtomicU32 = AtomicU32::new(0);
 
 impl Runtime {
     /// Load the library at `path`. The reason, in words a developer reads in
@@ -108,6 +111,8 @@ impl Runtime {
             copy,
             source: path.to_path_buf(),
             gate: Mutex::new(()),
+            room: AtomicUsize::new(ROOM),
+            held: Held::default(),
         };
         let copy = &runtime.copy;
         std::fs::copy(path, copy).map_err(|cause| Unavailable::NotCopied {
@@ -137,10 +142,49 @@ impl Runtime {
         Ok(runtime)
     }
 
+    /// What it answered of the texts asked about last.
+    pub(crate) fn held(&self) -> &Held {
+        &self.held
+    }
+
     /// The path this runtime was loaded from, for a surface to show.
     #[must_use]
     pub(crate) fn source(&self) -> &Path {
         &self.source
+    }
+
+    /// Hand the runtime each design format this server links, BPMN 2.0,
+    /// which it answers section 31 by from then on (section 26): the
+    /// runtime names no format itself.
+    ///
+    /// # Errors
+    /// When the library is unloaded, does not export the carrying — a
+    /// runtime built before it — or refuses the format, in its words.
+    pub(crate) fn carry_formats(&self) -> Result<(), Unavailable> {
+        let _held = self.gate.locked();
+        let library = self.library.as_ref().ok_or(Unavailable::Unloaded)?;
+
+        // SAFETY: the header fixes the export's type.
+        let carry: Symbol<'_, ModuleCarryFn> =
+            unsafe { library.get(MODULE_CARRY_ENTRYPOINT.as_bytes()) }.map_err(|cause| {
+                self.not_exported(
+                    MODULE_CARRY_ENTRYPOINT,
+                    ": build the runtime again for the Work Process designer",
+                    cause,
+                )
+            })?;
+        let format = process::export::design_format::<Bpmn>;
+
+        // SAFETY: the entrypoint is this program's own, there as long as the
+        // process; `asked` hands over a buffer and its true capacity.
+        let (status, refusal) =
+            self.asked(|out, cap, needed| unsafe { carry(Some(format), out, cap, needed) });
+
+        if status == status::OK {
+            Ok(())
+        } else {
+            Err(Unavailable::NotCarried(refusal))
+        }
     }
 
     /// Validate configuration text without applying it: the same runtime
@@ -164,12 +208,12 @@ impl Runtime {
         // SAFETY: `text` borrows `configuration` for the call; `asked` hands
         // over a buffer and its true capacity, as the header requires.
         let (status, report) =
-            asked(|out, cap, needed| unsafe { validate(text, out, cap, needed) });
+            self.asked(|out, cap, needed| unsafe { validate(text, out, cap, needed) });
 
         Ok(Validation { status, report })
     }
 
-    /// Ask one of section 10's exports: `input`, and `argument` where the
+    /// Ask one of section 10's or 31's exports: `input`, and `argument` where the
     /// export takes one, in; its answer or its refusal back.
     ///
     /// # Errors
@@ -186,7 +230,7 @@ impl Runtime {
         let _held = self.gate.locked();
         let library = self.library.as_ref().ok_or(Unavailable::Unloaded)?;
 
-        // SAFETY: the header fixes the type of every section 10 export.
+        // SAFETY: the header fixes the type of every export of sections 10 and 31.
         let design: Symbol<'_, DesignFn> =
             unsafe { library.get(entrypoint.as_bytes()) }.map_err(|cause| {
                 self.not_exported(
@@ -200,7 +244,7 @@ impl Runtime {
         // SAFETY: both texts borrow for the call; `asked` hands over a buffer
         // and its true capacity, as the header requires.
         let (status, text) =
-            asked(|out, cap, needed| unsafe { design(input, argument, out, cap, needed) });
+            self.asked(|out, cap, needed| unsafe { design(input, argument, out, cap, needed) });
 
         Ok(Answer { status, text })
     }
@@ -234,7 +278,7 @@ impl Runtime {
         // SAFETY: the name borrows for the call; `asked` hands over a buffer
         // and its true capacity, as the header requires.
         let (status, text) =
-            asked(|out, cap, needed| unsafe { catalogue(technology, out, cap, needed) });
+            self.asked(|out, cap, needed| unsafe { catalogue(technology, out, cap, needed) });
 
         Ok(Answer { status, text })
     }
@@ -279,6 +323,28 @@ impl Runtime {
             .collect())
     }
 
+    /// The header's text shape, asked so nothing is truncated: once with room
+    /// for the longest answer yet, and again with room for its true length
+    /// only when it did not fit — every call does the whole work again, and a
+    /// second one doubles what the developer waits for.
+    fn asked(&self, call: impl Fn(*mut u8, usize, *mut usize) -> i32) -> (i32, String) {
+        let mut text = vec![0u8; self.room.load(Ordering::Relaxed)];
+        let mut needed = 0usize;
+        let mut status = call(text.as_mut_ptr(), text.len(), &raw mut needed);
+
+        if needed > text.len() {
+            text.resize(needed, 0);
+            status = call(text.as_mut_ptr(), text.len(), &raw mut needed);
+        }
+        text.truncate(needed.min(text.len()));
+        // A document grows as it is worked on: half as much again is room
+        // for the next answer of it.
+        self.room
+            .fetch_max(needed.saturating_add(needed / 2), Ordering::Relaxed);
+
+        (status, String::from_utf8_lossy_owned(text))
+    }
+
     /// The library lacks `entrypoint`; `then` says what to do about it.
     fn not_exported(
         &self,
@@ -295,26 +361,8 @@ impl Runtime {
     }
 }
 
-/// Room for what a design or a report is in practice, so one call answers.
+/// Room for a first answer.
 const ROOM: usize = 64 * 1024;
-
-/// The header's text shape, asked so nothing is truncated: once with room
-/// for what an answer usually is, and again with room for its true length
-/// only when it did not fit — every call does the whole work again, and a
-/// second one doubles what the developer waits for.
-fn asked(call: impl Fn(*mut u8, usize, *mut usize) -> i32) -> (i32, String) {
-    let mut text = vec![0u8; ROOM];
-    let mut needed = 0usize;
-    let mut status = call(text.as_mut_ptr(), text.len(), &raw mut needed);
-
-    if needed > text.len() {
-        text.resize(needed, 0);
-        status = call(text.as_mut_ptr(), text.len(), &raw mut needed);
-    }
-    text.truncate(needed.min(text.len()));
-
-    (status, String::from_utf8_lossy_owned(text))
-}
 
 impl Drop for Runtime {
     fn drop(&mut self) {
@@ -331,59 +379,11 @@ impl Drop for Runtime {
     }
 }
 
-/// The prefix every copy this server loads from carries.
-const COPY_PREFIX: &str = "xmip-lsp-";
-
-/// The folder every copy is made in and swept from: the system's temporary
-/// folder.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the language server's copies of the runtime it loads are one of the places \
-              rust-style.md 5f allows the system's temporary folder: a copy outlives the \
-              process that made it while it is locked, so no folder of its own may hold it"
-)]
-fn copies() -> PathBuf {
-    std::env::temp_dir()
-}
-
-/// Remove every copy another process's load left that is no longer in use;
-/// one a process still holds stays, its removal refused, and is tried again
-/// next time. This process's own are its own to remove.
-fn sweep_copies() {
-    let Ok(entries) = std::fs::read_dir(copies()) else {
-        return;
-    };
-    let own = format!("{COPY_PREFIX}{}-", std::process::id());
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(COPY_PREFIX) && !name.starts_with(&own) {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a copy another process still holds is refused, and tried again at the \
-                          next load"
-            )]
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
-}
-
-fn temporary_copy_path(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map_or(Cow::Borrowed("runtime"), OsStr::to_string_lossy);
-    let sequence = COPIES.fetch_add(1, Ordering::Relaxed);
-
-    copies().join(format!(
-        "{COPY_PREFIX}{}-{sequence}-{name}",
-        std::process::id()
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::built::runtime_library as built_runtime;
+    use crate::copy::{COPY_PREFIX, copies};
 
     /// The cluster the desktop GUI edits and starts a node of,
     /// `gui/samples/cluster.xmip` beside this repository: one fixture, shared,

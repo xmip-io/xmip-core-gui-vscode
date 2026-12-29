@@ -3,9 +3,17 @@
 // answers, unless the document changed meanwhile. A refusal is the request's
 // answer, `{ refused }` (server.rs), so nothing here catches one.
 
+import { posix } from "node:path";
 import * as vscode from "vscode";
 import type { LanguageClient, RequestParam, RequestType } from "vscode-languageclient/node";
-import type { DocumentText, Refusal, TextEdit } from "./requests.js";
+import {
+  type Answer,
+  type DocumentText,
+  filterStructure,
+  filterText,
+  type Refusal,
+  type TextEdit,
+} from "./requests.js";
 
 /** Whether `answer` is the server's refusal. */
 function isRefusal(answer: object): answer is Refusal {
@@ -63,4 +71,46 @@ export async function applied(
 /** The document as a request names it: its uri, and its text as it is now. */
 export function request(document: vscode.TextDocument): DocumentText {
   return { textDocument: { uri: document.uri.toString() }, text: document.getText() };
+}
+
+/**
+ * The text `was` of the file at `at` made `now`, where nothing else changed
+ * it meanwhile; saved, unless its own editor holds unsaved changes.
+ */
+export async function rewritten(
+  at: vscode.Uri,
+  webview: vscode.Webview,
+  was: string,
+  now: string,
+): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(at);
+  const { isDirty } = document;
+  if (document.getText() !== was) {
+    const name = posix.basename(at.path);
+    return refuse(webview, `${name} was changed elsewhere, so it is left as it is.`);
+  }
+  const change = new vscode.WorkspaceEdit();
+  const end = document.lineAt(document.lineCount - 1).range.end;
+  change.replace(at, new vscode.Range(0, 0, end.line, end.character), now);
+  await vscode.workspace.applyEdit(change);
+  if (!isDirty) await document.save();
+}
+
+/** A filter being changed in the Properties, asked for in its other shape. */
+export type FromFilter =
+  | { readonly type: "filterText"; readonly structure: unknown; ticket?: number }
+  | { readonly type: "filterStructure"; readonly filter: string; ticket?: number };
+
+/** The filter's text or its rows, posted to the webview that asked. */
+export async function filtered(
+  client: LanguageClient | undefined,
+  webview: vscode.Webview,
+  message: FromFilter,
+): Promise<void> {
+  const { type, ticket } = message;
+  const answer: Answer | undefined = message.type === "filterText"
+    ? await asked(client, webview, filterText, { structure: message.structure })
+    : await asked(client, webview, filterStructure, { filter: message.filter });
+  if (answer === undefined) return;
+  await webview.postMessage({ type, answer, ...(ticket !== undefined && { ticket }) });
 }

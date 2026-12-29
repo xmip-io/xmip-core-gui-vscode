@@ -5,7 +5,7 @@ import { button, edit, html } from "./dom.js";
 import { forgetInput, keptInput } from "./kept.js";
 
 type Template = Readonly<Record<string, { readonly name: string }>>;
-export type Declarations = readonly (readonly [string, Template])[];
+type Declarations = readonly (readonly [string, Template])[];
 
 /** Render the named edits the current view offers, in declaration order. */
 export function declare(

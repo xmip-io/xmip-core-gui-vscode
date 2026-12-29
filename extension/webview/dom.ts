@@ -87,6 +87,18 @@ export function keyed(element: SVGElement, act: () => void): void {
   });
 }
 
+/** The page in the Operations' tokens, light or dark as the editor is, and as it becomes. */
+export function themed(): void {
+  const { classList, dataset } = document.body;
+  const as = (): void => {
+    const light = classList.contains("vscode-light")
+      || classList.contains("vscode-high-contrast-light");
+    dataset["theme"] = light ? "light" : "dark";
+  };
+  as();
+  new MutationObserver(as).observe(document.body, { attributeFilter: ["class"] });
+}
+
 /** Say one sentence in the status line; a refusal in the error color. */
 export function tell(sentence: string, refused = false): void {
   const said = byId("said");
@@ -98,18 +110,38 @@ let version: number | undefined;
 
 let designing = false;
 
-export function drawing(revision: number, enabled: boolean): void {
+/** The revision the page shows, and whether an unresolved design may be edited. */
+export function revised(revision: number, enabled: boolean): void {
   designing = enabled;
   version = revision;
 }
 
 /** An edit to the document, made by the server. */
-export function edit(change: object, then?: object): void {
-  const wrap = (value: object) => designing ? { design: value } : value;
-  host.postMessage({
-    type: "edit",
-    edit: wrap(change),
-    version,
-    ...(then && { then: wrap(then) }),
-  });
+export function edit(change: object): void {
+  host.postMessage({ type: "edit", edit: designing ? { design: change } : change, version });
+}
+
+/** An edit to a Work Process's drawing, made by the server. */
+export function redraw(change: object): void {
+  host.postMessage({ type: "process", edit: change });
+}
+
+/** The Work Process `of` opened in place, or a drawing begun or chosen for it. */
+export function openProcess(how: "open" | "begin" | "choose", of: object): void {
+  host.postMessage({ type: how, of, version });
+}
+
+/** What was done on the canvas; the server says what it writes. */
+export function gesture(done: object | string): void {
+  host.postMessage({ type: "gesture", gesture: done, version });
+}
+
+/** What the clipboard holds put on the canvas at `at`. */
+export function paste(at: readonly [number, number]): void {
+  host.postMessage({ type: "paste", at, version });
+}
+
+/** The design as the page shows it given to its cluster's nodes. */
+export function publish(): void {
+  host.postMessage({ type: "publish", version });
 }

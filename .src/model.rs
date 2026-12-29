@@ -12,11 +12,11 @@
 
 use std::borrow::Cow;
 use std::fmt::{self, Display, Formatter};
+use std::sync::Arc;
 
-use abi::operate::design::CLUSTER_VIEWS_ENTRYPOINT;
 use serde_json::Value;
 
-use crate::designer::{Unanswered, ask, parsed};
+use crate::designer::Unanswered;
 use crate::runtime::Runtime;
 use crate::text::{holds, unquoted};
 
@@ -27,7 +27,7 @@ static NOTHING: Value = Value::Null;
 #[derive(Debug)]
 pub(crate) struct Model {
     pub(crate) text: String,
-    pub(crate) answer: Value,
+    pub(crate) answer: Arc<Value>,
 }
 
 /// An entry of the views: a Xmip Application, a Port, a Location, a node,
@@ -50,10 +50,9 @@ impl Model {
     /// # Errors
     /// The runtime could not be asked, or refused the text.
     pub(crate) fn read(runtime: &Runtime, text: &str) -> Result<Self, Unanswered> {
-        let views = ask(runtime, CLUSTER_VIEWS_ENTRYPOINT, text, "")?;
         Ok(Self {
             text: text.to_owned(),
-            answer: parsed(&views)?,
+            answer: runtime.reading(text)?.views,
         })
     }
 

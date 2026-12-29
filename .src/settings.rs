@@ -87,7 +87,7 @@ pub(crate) fn answer(
     let Some(place) = place(text, line, character) else {
         return Ok(quiet(method).unwrap_or_default());
     };
-    let mut catalogue = catalogue(runtime, "")?;
+    let mut catalogue = Value::clone(&runtime.technologies()?.0);
     if catalogue["technologies"].is_null() {
         catalogue["technologies"] = json!([]);
     }
@@ -112,7 +112,7 @@ pub(crate) fn answer(
 }
 
 /// The runtime's catalogue answer, parsed.
-fn catalogue(runtime: &Runtime, technology: &str) -> Result<Value, Unanswered> {
+pub(crate) fn catalogue(runtime: &Runtime, technology: &str) -> Result<Value, Unanswered> {
     let answer = runtime
         .catalogue(technology)
         .map_err(Unanswered::Unavailable)?;

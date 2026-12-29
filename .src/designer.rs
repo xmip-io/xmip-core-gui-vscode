@@ -2,32 +2,39 @@
 //! Code extension's webview asks of the cluster's one `cluster.xmip`, answered
 //! from the runtime's library.
 //!
-//! Four custom requests, each one of `xmip_operate.h` section 10's exports:
+//! The custom requests over `xmip_operate.h` section 10's exports:
 //!
-//! - `xmip/views` `{ text, file }` — the cluster's file as one view per
-//!   artifact kind, each Xmip Application's routes given their places on the
-//!   canvas, each entry what may be set on it, as the runtime offers it, and
-//!   `named`, the cluster as every surface shows it and its tooltip, `file`
+//! - `xmip/views` `{ text, file, view }` — the cluster's file as one view per
+//!   artifact kind, each entry what may be set on it, as the runtime offers
+//!   it; `canvas`, what they are drawn as, on their nodes where `view` is
+//!   `nodes`; and `named`, the cluster as every
+//!   surface shows it and its tooltip, `file`
 //!   being the file as the editor names it (`xmip_cluster_said_v1`; ADR-0028,
 //!   amendment 2026-11-28);
 //! - `xmip/filterStructure` `{ filter }` — a filter's text as rows and groups;
 //! - `xmip/filterText` `{ structure }` — rows and groups as the filter's text;
 //! - `xmip/edit` `{ text, edit }` — an edit to the file, answered as the one
 //!   text edit that makes it, so the webview never writes TOML.
+//! - `xmip/gesture` `{ text, places, view, gesture }` — what was done on the canvas,
+//!   answered as that text edit and the places it leaves (`canvas::gesture`);
+//! - `xmip/ports` `{ text, places, of }` — the ports of one Work Process,
+//!   its Subscriptions by what is at their other end (`canvas::port`), `of`
+//!   naming its part or the drawing it is of; null where the design has none;
+//! - `xmip/publish` `{ text, directory }` — the design given to every node of
+//!   its cluster, each its signed slice in the folder, or refused while the
+//!   runtime finds a problem (`xmip_cluster_publish_v1`).
 //!
 //! What the file and its design mean is `xmip-core-configure`'s, behind the
 //! runtime's library. What is here is the language server's part: the
-//! layout — where each node of a route stands, from its place along the
-//! route — and the text edit, in the protocol's positions.
+//! canvas, what a gesture on it means, and the text edit, in the protocol's
+//! positions.
 
-use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 
 use abi::ffi::status;
 use abi::operate::design::{
-    CLUSTER_EDIT_ENTRYPOINT, CLUSTER_VIEWS_ENTRYPOINT, FILTER_STRUCTURE_ENTRYPOINT,
-    FILTER_TEXT_ENTRYPOINT,
+    CLUSTER_PUBLISH_ENTRYPOINT, FILTER_STRUCTURE_ENTRYPOINT, FILTER_TEXT_ENTRYPOINT,
 };
 use abi::operate::words::CLUSTER_SAID_ENTRYPOINT;
 use serde_json::{Value, json};
@@ -37,29 +44,29 @@ use crate::text::position;
 use crate::unavailable::Unavailable;
 
 /// The methods this file answers.
-pub(crate) const METHODS: [&str; 6] = [
+pub(crate) const METHODS: [&str; 9] = [
     VIEWS,
+    PORTS,
+    GESTURE,
     FILTER_STRUCTURE,
     FILTER_TEXT,
     EDIT,
     INTEGRATION,
+    PUBLISH,
     crate::verification::METHOD,
 ];
 
 const INTEGRATION: &str = "xmip/integration";
 
 const VIEWS: &str = "xmip/views";
+/// The view showing what runs where, in place of the design.
+pub(crate) const NODES: &str = "nodes";
+const PORTS: &str = "xmip/ports";
+const GESTURE: &str = "xmip/gesture";
 const FILTER_STRUCTURE: &str = "xmip/filterStructure";
 const FILTER_TEXT: &str = "xmip/filterText";
 const EDIT: &str = "xmip/edit";
-
-/// Where a column starts, how wide a node is, where a row starts and how
-/// tall a node is, in the webview's pixels.
-const COLUMN: i64 = 260;
-const WIDTH: i64 = 210;
-const ROW: i64 = 92;
-const HEIGHT: i64 = 64;
-const MARGIN: i64 = 24;
+const PUBLISH: &str = "xmip/publish";
 
 /// Why a request was not answered.
 #[derive(Debug)]
@@ -124,19 +131,51 @@ pub(crate) fn answer(
         }
         VIEWS => {
             let text = document.ok_or_else(|| needed("a text or an open uri"))?;
-            let mut views = parsed(&ask(runtime, CLUSTER_VIEWS_ENTRYPOINT, text, "")?)?;
+            let read = runtime.reading(text)?;
+            let views = &read.views;
             let cluster = json!({
                 "name": views["cluster"],
                 "short_name": views["short_name"],
                 "file": params["file"].as_str().unwrap_or_default(),
             });
-            views["named"] = parsed(&ask(
-                runtime,
-                CLUSTER_SAID_ENTRYPOINT,
-                &cluster.to_string(),
-                "",
-            )?)?;
-            Ok(every_route_laid_out(views))
+            let named = ask(runtime, CLUSTER_SAID_ENTRYPOINT, &cluster.to_string(), "")?;
+            let (_, technologies) = runtime.technologies()?;
+            let problems = runtime.problems(text)?;
+            let places = params["places"].as_str().unwrap_or_default();
+            let on_nodes = params["view"] == NODES;
+            let runs = on_nodes.then(|| runtime.runs(text)).transpose()?;
+            let runs = runs.as_deref();
+            let canvas = crate::canvas::drawn(&read, &technologies, &problems, places, text, runs)?;
+            Ok(json!({
+                "cluster": views["cluster"],
+                "document": views["document"],
+                "views": views["views"],
+                "references": views["references"],
+                "named": parsed(&named)?,
+                "canvas": canvas,
+            }))
+        }
+        PORTS => {
+            let text = document.ok_or_else(|| needed("a text or an open uri"))?;
+            let asked: crate::canvas::Asked = serde_json::from_value(params["of"].clone())
+                .map_err(|error| Unanswered::Params(format!("{method} needs of: {error}")))?;
+            let (_, technologies) = runtime.technologies()?;
+            let design = runtime.reading(text)?.design;
+            let places = params["places"].as_str().unwrap_or_default();
+            let ports = crate::canvas::ports(&design, &technologies, places, &asked)?;
+            Ok(json!({ "ports": ports }))
+        }
+        PUBLISH => {
+            let text = document.ok_or_else(|| needed("a text or an open uri"))?;
+            let directory = params["directory"]
+                .as_str()
+                .ok_or_else(|| needed("a directory"))?;
+            let to = json!({ "directory": directory }).to_string();
+            parsed(&ask(runtime, CLUSTER_PUBLISH_ENTRYPOINT, text, &to)?)
+        }
+        GESTURE => {
+            let text = document.ok_or_else(|| needed("a text or an open uri"))?;
+            crate::canvas::gesture(runtime, params, text)
         }
         FILTER_STRUCTURE => {
             let filter = params["filter"]
@@ -154,7 +193,7 @@ pub(crate) fn answer(
         EDIT => {
             let text = document.ok_or_else(|| needed("a text or an open uri"))?;
             let edit = params.get("edit").ok_or_else(|| needed("an edit"))?;
-            let edited = ask(runtime, CLUSTER_EDIT_ENTRYPOINT, text, &edit.to_string())?;
+            let edited = crate::edit::made(runtime, text, edit)?;
             Ok(text_edit(text, &edited))
         }
         _ => Err(Unanswered::Params(format!(
@@ -184,42 +223,24 @@ pub(crate) fn parsed(text: &str) -> Result<Value, Unanswered> {
     serde_json::from_str(text).map_err(|error| Unanswered::Unavailable(Unavailable::NoJson(error)))
 }
 
-/// The views with every Xmip Application's routes laid out.
-#[must_use]
-pub(crate) fn every_route_laid_out(mut views: Value) -> Value {
-    for view in views["views"].as_array_mut().into_iter().flatten() {
-        for entry in view["entries"].as_array_mut().into_iter().flatten() {
-            if let Some(routes) = entry.get_mut("routes") {
-                *routes = laid_out(routes.take());
-            }
+/// The views, each value that is text said without its quotes too, as a
+/// person types it.
+pub(crate) fn said_plainly(mut views: Value) -> Value {
+    let entries = views["views"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(|view| view["entries"].as_array_mut())
+        .flatten();
+    for field in entries
+        .filter_map(|entry| entry["fields"].as_array_mut())
+        .flatten()
+    {
+        if let Some(plain) = field["value"].as_str().and_then(crate::canvas::plain) {
+            field["plain"] = Value::from(plain);
         }
     }
     views
-}
-
-/// The graph with every node placed: its column from its place along the
-/// route, its row from its order in that column, and the canvas it needs.
-#[must_use]
-pub(crate) fn laid_out(mut routes: Value) -> Value {
-    let mut rows: BTreeMap<i64, i64> = BTreeMap::new();
-
-    if let Some(nodes) = routes["nodes"].as_array_mut() {
-        for node in nodes {
-            let column = node["column"].as_i64().unwrap_or_default();
-            let row = rows.entry(column).or_default();
-            node["x"] = json!(MARGIN + column * COLUMN);
-            node["y"] = json!(MARGIN + *row * ROW);
-            node["width"] = json!(WIDTH);
-            node["height"] = json!(HEIGHT);
-            *row += 1;
-        }
-    }
-
-    let columns = rows.keys().max().map_or(0, |last| last + 1);
-    let deepest = rows.values().max().copied().unwrap_or_default();
-    routes["width"] = json!(2 * MARGIN + (columns - 1).max(0) * COLUMN + WIDTH);
-    routes["height"] = json!(2 * MARGIN + (deepest - 1).max(0) * ROW + HEIGHT);
-    routes
 }
 
 /// The one text edit that turns `old` into `new`: what lies between the
@@ -339,20 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn the_layout_puts_each_column_side_by_side_and_each_row_below() {
-        let routes = laid_out(json!({ "nodes": [
-            { "id": "a", "column": 0 }, { "id": "b", "column": 1 }, { "id": "c", "column": 1 },
-        ] }));
-
-        assert_eq!(routes["nodes"][0]["x"], MARGIN);
-        assert_eq!(routes["nodes"][1]["x"], MARGIN + COLUMN);
-        assert_eq!(routes["nodes"][2]["y"], MARGIN + ROW);
-        assert_eq!(routes["width"], 2 * MARGIN + COLUMN + WIDTH);
-        assert_eq!(routes["height"], 2 * MARGIN + ROW + HEIGHT);
-    }
-
-    #[test]
-    fn the_views_come_from_the_runtime_with_every_route_laid_out() {
+    fn the_views_come_from_the_runtime_with_the_canvas_they_are_drawn_on() {
         let Some(runtime) = built() else { return };
         let views = answer(&runtime, VIEWS, &json!({}), Some(ORDERS)).expect("views");
 
@@ -373,7 +381,7 @@ mod tests {
             .map(|view| view["kind"].as_str().expect("kind"))
             .collect::<Vec<_>>();
         // The kinds and their order are the runtime's, held by xmip-core-configure's
-        // own test; here the designer only needs the views it lays out.
+        // own test; here the designer only needs the views it draws.
         assert_eq!(kinds[0], "cluster");
         let of = |wanted: &str| {
             let at = kinds.iter().position(|kind| *kind == wanted).expect(wanted);
@@ -396,7 +404,6 @@ mod tests {
             ]
         );
         assert_eq!(routes["nodes"][1]["summary"], "MessageType = 'Order'");
-        assert_eq!(routes["nodes"][3]["x"], MARGIN + 3 * COLUMN);
         assert_eq!(routes["edges"].as_array().expect("edges").len(), 2);
         assert_eq!(routes["operators"][0], "=");
         assert_eq!(routes["kinds"][3], "expression");

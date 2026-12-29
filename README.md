@@ -22,11 +22,16 @@ Two parts, and the second is the substance:
   10 of the same header (`operate::design`, ADR-0064). It does not run the
   `xmip` command and does not link the runtime's crates.
 
+The lines of the canvas are drawn by `observe::topology::drawn_line`, the rule
+Operations' Topology asks for through section 32 of the header. Which node
+runs what, what keeps a design from being published and the publishing itself
+are the runtime's (`xmip_cluster_runs_v1`, `xmip_cluster_check_v1` and
+`xmip_cluster_publish_v1`); the server draws and forwards.
+
 ## Where a designer change belongs
 
 The native design component supplies each named declaration as a title and
-a typed edit template. The cluster and route views share a form that fills
-the name and returns the edit. The BPMN component describes a step once
+a typed edit template. The language server makes the edit of a gesture from them. The BPMN component describes a step once
 for the palette, canvas and properties panel. The language server carries
 these descriptions to VS Code. Add a webview control only for a new kind
 of interaction. Keep edit validation with the native component.
@@ -53,7 +58,7 @@ extension starts for a Xmip file, never for every TOML file, a crate's
 Environment `.firewall` and `.proxy` companions retain TOML syntax and have their
 own language IDs, sharing the TOML grammar and editing configuration. The cluster
 language client selects only `xmip`; companions are not validated as clusters.
-These file associations do not implement the planned FFPD canvas.
+They open as text; the canvas is for `.xmip` documents.
 
 The runtime library is the one the `--runtime <path>` flag names, which the
 extension passes from its `xmip.runtime.library` setting, required (the
@@ -124,7 +129,7 @@ technology's own, read through the runtime's `xmip_technology_catalogue_v1`
 declaration refuses — an unknown setting, one for the other side, a wrong
 kind, a required one missing — comes back as the runtime's diagnostics.
 `xmip/technologies` `{ technology? }` answers the catalogue, or one
-technology's declaration (`.src/settings.rs`); no form asks it yet. The runtime's library carries each technology's
+technology's declaration (`.src/settings.rs`); the canvas makes its transport toolbox and marks the required settings from the same declarations. The runtime's library carries each technology's
 declaration though no node in the server's process loaded it: every one
 xmip-core-declaration gathers, every transport, so a file Send Location is
 offered `name`, an `aws-s3://` Location `access_key_id` and an
@@ -209,73 +214,60 @@ the short name the file declares, `[service] short_name`, with its tooltip,
 the file as the workspace names it among it, both the runtime's words
 (`xmip_cluster_said_v1`; ADR-0028, amendment 2026-11-28).
 
-The designer is one view per artifact kind, navigated by kind and then
-entry: Cluster, Node, Party, Module, Receive Port, Receive Location, Send
-Port, Send Location, Send Port Group, Prepare, Promote, Demote, Route,
-Transformation and Work Process. Each lists the entries the file holds of
-it — wherever it holds them: the cluster's shared sections, a node's own
-under `[nodes.<name>]`, a binding, or a Xmip Application held as
-`[[xmip_applications]]` — with its values as the file writes them, each
-edited in place, a value added or removed, an entry added to any list that
-may hold one, a node declared, and an entry or node removed. What may be
-set on an entry is the runtime's offer: each key its table may hold and
-does not write, with its kind, whether it is required and the words or
-names its value may take, picked from a list; a Party's identities are
-added one at a time, each its mechanism, purpose and value, and a new
-Party's `id` is minted by the runtime as it is added. Every key, written or
-offered, carries what it means as its tooltip, and the key being added says
-it beneath too: the runtime's words, its declaration's (`meaning`). A Route entry is a Xmip Application: its routes
-drawn — Receive Locations, Subscriptions, Work Processes, Send Port Groups
-and Send Ports, and what routes where — and a Subscription's filter edited
-as rows of property, operator, value and kind gathered in And and Or
-groups, with Not around any part, beside the filter's text, one line of
-Xmip's expression language (ADR-0066). A Receive Location, Send Port or
-Send Port Group that takes large Messages, as the runtime decides it from
-`allow_large_message` (`large`), says *takes large Messages* on its box,
-drawn with a heavier edge, the switch's meaning its tooltip
-(`large_meaning`), and a destination a Subscription may route to says so
-in the lists it is chosen from (ADR-0018, amendment 2026-12-03). A Receive Port entry is an
-Application's `[[xmip_applications.receive_ports]]`, and each Receive
-Location of an Application names its `receive_port` and states its
-`depth` (ADR-0031, amendment 2026-10-01); a Receive Port, a Receive
-Location and a Send Port are offered `allow_large_message`, which a
-Receive Location takes only where its Receive Port says it too. Prepare,
-Promote, Demote and Transformation list the calls to compiled units —
-`[[preparation_steps]]`, `[[promotions]]`, `[[demotions]]` and
-`[[transformations]]`, each a module, a unit and its settings — and Module
-the `[[modules]]` whose manifests declare those units, each with the
-stages it serves and `offline = true`; Work Process lists the
-`[[work_processes]]`, each naming the unit that is its flow (ADR-0066,
-amendment 2026-10-22). Which kinds exist, where an entry is, what may be
-set on it and what an edit does are the runtime's: the designer holds no
-rule.
+The designer is one canvas (Forgiving Floating Predictive Design, FFPD): every
+artifact of the file is a part on it, every reference between two a line, each
+integration a frame. It looks as the Topology view of Operations does: the
+webview loads that view's own `xmip.css`, which the build copies beside it, and
+the lines follow the one rule in `xmip-core-observe` (`topology/drawn_line.rs`).
+The Toolbox and the Properties are views of VS Code's own, which the developer
+hides, shows and places (ADR-0064, amendment 2026-12-29).
+What a developer does with them is written in `extension/README.md`.
 
-The webview (`extension/webview/`, vanilla TypeScript and SVG:
-`designer.ts` the navigation and the entries, `routes.ts` the Route view,
-`filter.ts` a filter's rows, `dom.ts` what both designers draw with,
-`kept.ts` what a page keeps while hidden) draws what the server sends and
-forwards what the developer does; `extension/src/designer.ts` carries the
-messages and applies the text edit the server returns, with what both
-designers share (`panel.ts` the page and its wiring, `asking.ts` a request
-and its edit, `requests.ts` each request the extension sends, declared
-once); the server's four requests (`.src/designer.rs`) each call one of the
+What may be set on an entry is the runtime's offer: each key its table may hold
+and does not write, with its kind, whether it is required and the words or
+names its value may take; a new Party's `id` is minted by the runtime as it is
+added. Every key, written or offered, carries what it means as its tooltip: the
+runtime's words, its declaration's (`meaning`). A Subscription's filter is
+edited as rows gathered in And and Or groups, with Not around any part, or as
+its text, one line of Xmip's expression language (ADR-0066). A part that takes
+large Messages, as the file's `allow_large_message` says, tells it on hover
+(ADR-0018, amendment 2026-12-03).
+
+A gesture's meaning is decided in Rust. The webview (`extension/webview/`,
+vanilla TypeScript and SVG) sends what was done, and draws what comes back:
+`design.ts` the design as a page holds it, `board.ts` the drawing, `hand.ts` the
+pointer and the keys, `naming.ts` the name typed in place, `issues.ts` the problems, `dom.ts` what both
+designers draw with, `kept.ts` what a page keeps while hidden.
+`toolboxes.ts` is the Toolbox's page and `inspection.ts` the Properties', which
+shows `inspector.ts` with `filterForm.ts` and `filter.ts` for a part of the
+cluster and `properties.ts` for a step. Each view is a page of its own, so the
+canvas tells the two what they show (`docked.ts`) and
+`extension/src/docked.ts` carries it to whichever stands beside the designer in
+front; what is done in them goes back the way the canvas's own gestures go.
+`extension/src/designer.ts` carries the messages and applies the text edit the
+server returns; `places.ts` keeps where the parts stand in
+`<name>.canvas.toml` beside the design, and the moves to take back.
+
+The server's requests (`.src/designer.rs`) read the design through the
 runtime's section 10 exports, which forward to `xmip-core-configure`
 (`views.rs`, `view_edit.rs`):
 
-- `xmip/views` — the file as one view per artifact kind, every Xmip
-  Application's routes placed by the server from each node's place along
-  the route, each node with what a person calls its kind (`title`);
+- `xmip/views` — the file as one view per artifact kind, and with the
+  `places` text the canvas (`.src/canvas.rs`): its parts, lines and frames,
+  each part's marks, the toolboxes, and which kind takes which;
+- `xmip/gesture` — one gesture over the text and the places (drop, connect,
+  retarget, move, arrange, rename, delete, copy, paste, a value or a filter
+  set, a port added or its end chosen), answered as the one text edit that makes it, the new places and what
+  is selected, or refused with the text left as it was
+  (`.src/canvas/gesture/`);
+- `xmip/ports` — the ports of a Work Process, by its part or by the drawing it
+  runs, with what may stand at their ends and what is open in them;
 - `xmip/filterStructure` and `xmip/filterText` — a filter's line as rows
   and groups, and rows as the line in its canonical form; canonical text
   comes back byte for byte;
-- `xmip/edit` — set or remove a value, add or remove an entry, declare a
-  node, or one of an Application's own edits (declare a Receive Location,
-  a Work Process or a Send Port, add a Subscription, set its filter,
-  connect it to a target), or add an element to an array of unnamed
-  tables (`add-element`, a Party's identity); answered as the one text edit
-  that makes the change, so the webview never writes TOML. An edit that would leave a node
-  that read unable to read, or an Application section that read unable to,
-  is refused in the reader's words.
+- `xmip/edit` — one edit of the runtime's, answered as the one text edit
+  that makes it, so the webview never writes TOML. An unfinished design may be
+  edited; what it lacks is marked.
 
 A request either designer makes that the server refuses, by the file, the
 design, the runtime or a runtime it cannot reach, is answered as the
@@ -283,18 +275,10 @@ request's result, `{ "refused": "<why>" }`, and the webview says it in its
 status line; only a request the server cannot read is an error
 (`.src/server.rs`).
 
-A developer draws a route by choosing the Xmip Application under Route,
-declaring its ends in the toolbar (a Receive Location and a Send Port, say),
-adding a Subscription that routes to the Send Port, choosing it on the
-canvas, building its filter in the rows and applying it; with a Subscription
-chosen, clicking another Work Process, Send Port Group or Send Port routes it
-there instead.
-
-A page VS Code hides is not kept alive: what is chosen, a filter being
-changed and a name typed and not yet added are kept with the webview's
+A page VS Code hides is not kept alive: what is selected, the zoom and a filter
+being changed are kept with the webview's
 `getState` and `setState` (`kept.ts`), the Webview API's preferred way, so
-the page drawn again is where the developer left it. A page drawn again from
-a document that changed starts its typed names empty, as it always has.
+the page drawn again is where the developer left it.
 
 ## The Work Process designer
 
@@ -307,11 +291,11 @@ interchange (BPMN DI), so every other BPMN tool opens what is drawn
 here and a design drawn elsewhere opens here. The text editor and the
 designer are two views of one document.
 
-The palette adds each step the design format offers — start, end, task,
+The Toolbox adds each step the design format offers — start, end, task,
 a call to a unit, publish, wait for a Message, wait for a time, decide,
 split or join, subprocess, and on an activity an error catch or a time-out;
 a step is dragged to move it, **Connect** draws a flow from one step to the
-next, and the properties panel sets a step's name, a flow's condition in
+next, and the Properties set a step's name, a flow's condition in
 Xmip's expression language, the module and unit a service task calls, a
 receive task's batch, the Correlation a step takes its Message by and a
 timer's duration. What keeps the design from compiling is shown on the step
@@ -326,24 +310,35 @@ the estate's working tree this server was built from (*Building* below), so
 `cargo build` in its folder builds it against the engine that compiled the
 design (ADR-0066, amendment 2026-12-05).
 
+Left and right of the drawing stand the ports of the Work Process, each a
+container of Subscriptions (ADR-0066, amendment 2026-12-29). Nothing is kept of
+a port: `xmip/ports` (`.src/canvas/port.rs`) reads them from the
+Subscriptions of `cluster.xmip` and the sources kept in
+`<name>.canvas.toml`, and a change is the canvas's own gesture
+(`.src/canvas/gesture/port.rs`). `extension/src/ports.ts` finds the design of a
+`.bpmn` opened by itself, beside it or above it in the workspace.
+`extension/webview/ports.ts` draws the two areas and `portForm.ts` the
+Properties of what is chosen in them, both by the one model in `port.ts`.
+
 It holds no rule. The webview (`extension/webview/`, TypeScript and SVG:
-`process.ts` the page, its palette and canvas, `diagram.ts` the design and
-how each step is drawn, `properties.ts` the properties panel) draws what the
+`process.ts` the page, `drawing.ts` the canvas, `diagram.ts` the design and
+how each step is drawn, `properties.ts` a step's properties) draws what the
 server sends and forwards what the developer does, from the pointer or the
 keyboard, where Tab reaches the drawing, each step and each flow, and Enter
 does what a click does;
 `extension/src/process.ts` carries the messages, applies the text edit the
 server returns and writes what a compile answers; the server's three
-requests (`.src/process.rs`) are answered by the server itself
-(`.src/process_design.rs`), through the design formats it carries — a
-design format is a technology, which the runtime's library, a platform
-service, never names — forwarding to the design format,
-`xmip-core-process-bpmn` (`diagram.rs`, `edit.rs`), and to
-`xmip-core-process` (`generate.rs`):
+requests (`.src/process.rs`) are answered by the runtime's library,
+through `xmip_operate.h` section 31, as every surface's are, so the designer
+needs `xmip.runtime.library` set and says so where it is not. The library
+names no design format: the server links BPMN 2.0, `xmip-core-process-bpmn`
+(`diagram.rs`, `edit.rs`), and carries it to the library as it loads it
+(`xmip_module_carry_v1`), and a runtime built before that is said in the
+output channel and still validates:
 
 - `xmip/process` — the design as drawn: every step with its kind, name,
-  BPMN DI bounds and what Xmip adds to it, every flow with its condition
-  and waypoints, the problems by element, the kinds the palette offers;
+  bounds and what Xmip adds to it, every flow with its condition and
+  waypoints, arranged where its BPMN DI places none, the problems by element, the kinds the Toolbox offers;
 - `xmip/processEdit` — add, move, connect, rename, a condition, a default
   flow, a Xmip extension, a timer, remove; made in place in the XML, the
   rest of the design byte for byte, and answered as the one text edit that
@@ -356,7 +351,7 @@ service, never names — forwarding to the design format,
 ## Building
 
 The server: `cargo build`, then `cargo test`. The tests cover the
-diagnostics, the runtime loader, the protocol and the designer's layout
+diagnostics, the runtime loader, the protocol and the designer's canvas, its gestures
 and text edits; those that need the built runtime — the library
 `XMIP_RUNTIME_LIBRARY` names, else xmip-core-operate's where cargo built
 it in the same build directory, found above the test program by the

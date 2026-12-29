@@ -10,13 +10,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
-import { panel, posted, ScriptedClient, send, settled, webview } from "./carrier.js";
-import { applied, diagnostics, openedDocuments, scripted } from "./vscode.js";
+import { memory, panel, posted, ScriptedClient, send, settled, webview } from "./carrier.js";
+import {
+  applied,
+  clipboard,
+  files,
+  openedDocuments,
+  scripted,
+  settings,
+  Uri,
+  workspace,
+} from "./vscode.js";
 
 const { ClusterDesigner } = await import("../designer.js");
+const { Docked } = await import("../docked.js");
+const docked = new Docked(
+  { path: "/extension" } as unknown as vscode.Uri,
+  memory as unknown as vscode.Memento,
+);
 
 const document = {
-  uri: { toString: () => "file:///cluster/cluster.xmip" },
+  uri: Uri.file("/cluster/cluster.xmip"),
   version: 1,
   lineCount: 2,
   lineAt: (line: number) => ({ range: { line } }),
@@ -28,6 +42,7 @@ function designer(client: ScriptedClient | undefined): void {
   const made = new ClusterDesigner(
     { path: "/extension" } as unknown as vscode.Uri,
     () => client as unknown as LanguageClient | undefined,
+    docked,
   );
   made.resolveCustomTextEditor(
     document as unknown as vscode.TextDocument,
@@ -35,7 +50,7 @@ function designer(client: ScriptedClient | undefined): void {
   );
 }
 
-void test("the page loads one script by nonce and one stylesheet, nothing inline", () => {
+void test("the page loads one script by nonce and its stylesheets, nothing inline", () => {
   designer(new ScriptedClient({}));
 
   assert.match(webview.html, /script-src 'nonce-[^']+' vscode-resource:;/);
@@ -44,6 +59,8 @@ void test("the page loads one script by nonce and one stylesheet, nothing inline
     /<script type="module" nonce="[^"]+" src="webview:\/extension\/out\/webview\/designer\.js">/,
   );
   assert.match(webview.html, /href="webview:\/extension\/media\/designer\.css"/);
+  // The Operations' own stylesheet first: its tokens and the Topology's shapes.
+  assert.match(webview.html, /xmip\.css"[^]*designer\.css"/);
   assert.doesNotMatch(webview.html, /<script(?![^>]*src=)/);
 });
 
@@ -71,7 +88,6 @@ void test("ready asks for the views of the text as it is and posts them", async 
   assert.equal(client.asked[0]?.params["file"], "file:///cluster/cluster.xmip");
   assert.deepEqual(posted, [
     { type: "views", version: 1, answer: views },
-    { type: "issues", issues: [] },
   ]);
 });
 
@@ -163,7 +179,6 @@ void test("a change made in the text editor draws the views again", async () => 
   assert.deepEqual(posted, [
     { type: "invalidate" },
     { type: "views", version: 1, answer: { cluster: "" } },
-    { type: "issues", issues: [] },
   ]);
 });
 
@@ -176,28 +191,41 @@ void test("without a running server the webview is told so", async () => {
 
   assert.deepEqual(posted, [
     { type: "refused", reason: "xmip-lsp is not running." },
-    { type: "issues", issues: [] },
   ]);
 });
 
-void test("the canvas reports warnings and errors from the same document", async () => {
+void test("a design is published to the folder of this computer's settings", async () => {
   posted.length = 0;
-  diagnostics.push(...[0, 1, 2].map((severity) => ({
-    severity,
-    message: "Unresolved",
-    range: { start: { line: 4 } },
-  })));
-  designer(new ScriptedClient({ "xmip/views": { views: [] } }));
-  send({ type: "ready" });
+  const client = new ScriptedClient({ "xmip/publish": { nodes: ["one", "two"] } });
+  designer(client);
+  const publish = { type: "publish", version: 1 };
+
+  for (const directory of ["", "slices", "../slices"]) {
+    settings.set("slice.directory", directory);
+    send(publish);
+    await settled();
+  }
+  assert.equal(client.asked.length, 0, "no folder, and none named whole");
+  assert.equal(posted.length, 3);
+
+  settings.set("slice.directory", "/xmip/slices");
+  workspace.isTrusted = false;
+  send(publish);
   await settled();
-  diagnostics.length = 0;
-  assert.deepEqual(posted.at(-1), {
-    type: "issues",
-    issues: [
-      { line: 4, error: true, message: "Unresolved" },
-      { line: 4, error: false, message: "Unresolved" },
-    ],
-  });
+  workspace.isTrusted = true;
+  send({ ...publish, version: 0 });
+  await settled();
+  assert.equal(client.asked.length, 0, "not trusted, and not what the page shows");
+
+  posted.length = 0;
+  send(publish);
+  await settled();
+  settings.delete("slice.directory");
+  assert.equal(client.asked[0]?.params["text"], document.getText());
+  assert.equal(client.asked[0]?.params["directory"], "/xmip/slices");
+  assert.deepEqual(posted, [
+    { type: "published", nodes: ["one", "two"], directory: "/xmip/slices" },
+  ]);
 });
 
 void test("an old canvas cannot change a newer document", async () => {
@@ -232,11 +260,10 @@ void test("a late response never redraws an older revision", async () => {
   finish({ views: [] });
   await settled();
   document.version = 1;
-  assert.deepEqual(posted, [{ type: "issues", issues: [] }]);
+  assert.deepEqual(posted, []);
 });
 
 const { verification } = await import("../verification.js");
-const { workspace } = await import("./vscode.js");
 const resource = {
   holder: ["nodes", "A", "transformations", "T"],
   key: ["module"],
@@ -325,49 +352,83 @@ void test("a failed check supersedes success and late checks cannot repaint edit
   }
 });
 
-void test("a rejected filter never applies a temporary catch-all Subscription", async () => {
-  posted.length = applied.length = 0;
-  let calls = 0;
-  const start = { line: 1, character: 0 };
-  const client = new ScriptedClient({
-    get "xmip/edit"() {
-      if (++calls === 2) return { refused: "Invalid condition" };
-      return { range: { start, end: start }, newText: "temporary\n" };
-    },
-  });
-  designer(client);
-  send({ type: "edit", version: 1, edit: { add: {} }, then: { filter: {} } });
-  await settled();
-  assert.equal(client.asked[1]?.params["text"], "[service]\ntemporary\nname = \"xmip\"\n");
-  assert.deepEqual(applied, []);
-  assert.deepEqual(posted, [{ type: "refused", reason: "Invalid condition" }]);
-});
-
-void test("a destination and filter become a single undoable document edit", async () => {
-  posted.length = applied.length = 0;
-  let calls = 0;
-  const start = { line: 1, character: 0 };
-  const client = new ScriptedClient({
-    get "xmip/edit"() {
-      if (++calls === 1) return { range: { start, end: start }, newText: "temporary\n" };
-      return { range: { start, end: { line: 2, character: 0 } }, newText: "filtered\n" };
-    },
-  });
-  designer(client);
-  send({ type: "edit", version: 1, edit: { add: {} }, then: { filter: {} } });
-  await settled();
-  assert.deepEqual(applied, [{
-    uri: "file:///cluster/cluster.xmip",
-    range: [0, 0, 2, 0],
-    text: "[service]\nfiltered\nname = \"xmip\"\n",
-  }]);
-});
-
-void test("flow filter conversions return to the requesting editor", async () => {
+void test("filter conversions return to the requesting editor", async () => {
   posted.length = 0;
   const answer = { shape: "group", join: "and", parts: [] };
   designer(new ScriptedClient({ "xmip/filterStructure": answer }));
   send({ type: "filterStructure", filter: "true", ticket: 19 });
   await settled();
   assert.deepEqual(posted, [{ type: "filterStructure", ticket: 19, answer }]);
+});
+
+const kept = "/cluster/cluster.canvas.toml";
+
+void test("a gesture goes to the server with the places, and its answer to text and file", async () => {
+  posted.length = applied.length = 0;
+  files.clear();
+  files.set(kept, "old places");
+  const start = { line: 0, character: 0 };
+  const client = new ScriptedClient({
+    "xmip/gesture": {
+      selected: ["a"],
+      naming: "a",
+      places: "new places",
+      edit: { range: { start, end: start }, newText: "# made\n" },
+    },
+  });
+  designer(client);
+  const gesture = { drop: { tool: { kind: "receive-port" }, at: [1, 2] } };
+  send({ type: "gesture", version: 1, gesture });
+  await settled();
+
+  assert.deepEqual(client.asked[0]?.params["gesture"], gesture);
+  assert.equal(client.asked[0]?.params["places"], "old places");
+  assert.equal(files.get(kept), "new places");
+  assert.equal(applied.length, 1, "one gesture is one step of Undo");
+  assert.deepEqual(posted, [{ type: "gestured", selected: ["a"], naming: "a" }]);
+});
+
+void test("what the canvas shows is asked for, and a gesture is made in it", async () => {
+  const answers = { "xmip/views": { views: [] }, "xmip/gesture": { selected: ["a"] } };
+  const client = new ScriptedClient(answers);
+  designer(client);
+  send({ type: "show", shown: "nodes" });
+  const gesture = { run: { parts: ["a"], to: "one" } };
+  send({ type: "gesture", version: 1, gesture });
+  await settled();
+
+  assert.deepEqual(client.asked.map((one) => one.params["view"]), ["nodes", "nodes", "nodes"]);
+  assert.deepEqual(client.asked[1]?.params["gesture"], gesture);
+});
+
+void test("a gesture on an older text or one refused writes nothing", async () => {
+  posted.length = applied.length = 0;
+  files.clear();
+  const client = new ScriptedClient({ "xmip/gesture": { refused: "nothing joins them" } });
+  designer(client);
+  send({ type: "gesture", version: 0, gesture: "arrange" });
+  send({ type: "gesture", version: 1, gesture: "arrange" });
+  await settled();
+  assert.equal(client.asked.length, 1);
+  assert.deepEqual(posted, [
+    { type: "refused", reason: "Text changed. Retry the edit." },
+    { type: "refused", reason: "nothing joins them" },
+  ]);
+  assert.deepEqual([applied.length, files.size], [0, 0]);
+});
+
+void test("what is copied goes to the clipboard and what is pasted comes from it", async () => {
+  posted.length = 0;
+  clipboard.text = "";
+  const client = new ScriptedClient({ "xmip/gesture": { selected: ["a"], clip: "the parts" } });
+  designer(client);
+  send({ type: "gesture", version: 1, gesture: { copy: { ids: ["a"] } } });
+  await settled();
+  assert.equal(clipboard.text, "the parts");
+  assert.deepEqual(posted, []);
+  send({ type: "paste", version: 1, at: [3, 4] });
+  await settled();
+  assert.deepEqual(client.asked[1]?.params["gesture"], {
+    paste: { clip: "the parts", at: [3, 4] },
+  });
 });

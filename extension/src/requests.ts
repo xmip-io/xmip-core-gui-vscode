@@ -110,7 +110,40 @@ type Answered<R> = R | Refusal;
 
 /** The cluster's file asked for its views, named as the editor names it. */
 interface ViewsAsked extends DocumentText {
+  /** The file keeping where its parts stand. */
+  readonly places: string;
   readonly file: string;
+  /** What is drawn: the design, or what runs where. */
+  readonly view: string;
+}
+
+/** What was done on the canvas, asked what it writes. */
+interface GestureAsked extends DocumentText {
+  readonly places: string;
+  readonly view: string;
+  readonly gesture: unknown;
+}
+
+/** What a gesture makes: a text edit, new places, or text for the clipboard. */
+interface Gestured {
+  readonly edit?: TextEdit;
+  readonly places?: string;
+  readonly selected: readonly string[];
+  readonly naming?: string;
+  readonly clip?: string;
+}
+
+/** A Work Process asked for its ports: by its part, or by the drawing it is of. */
+interface PortsAsked extends DocumentText {
+  readonly places: string;
+  readonly of:
+    | { readonly id: string }
+    | { readonly file: string; readonly process: string };
+}
+
+/** A design asked to be given to its cluster's nodes, each its slice beneath the folder. */
+interface PublishAsked extends DocumentText {
+  readonly directory: string;
 }
 
 /** A document asked to take one of the webview's edits. */
@@ -140,6 +173,17 @@ export const entries = new RequestType<DocumentNamed, readonly Listed[], void>("
 
 export const views = new RequestType<ViewsAsked, Answered<Answer>, void>("xmip/views");
 export const edit = new RequestType<EditAsked, Answered<TextEdit>, void>("xmip/edit");
+export const gesture = new RequestType<GestureAsked, Answered<Gestured>, void>("xmip/gesture");
+export const ports = new RequestType<
+  PortsAsked,
+  Answered<{ readonly ports: Answer | null }>,
+  void
+>("xmip/ports");
+export const publish = new RequestType<
+  PublishAsked,
+  Answered<{ readonly nodes: readonly string[] }>,
+  void
+>("xmip/publish");
 export const filterText = new RequestType<TextAsked, Answered<Answer>, void>("xmip/filterText");
 export const filterStructure = new RequestType<StructureAsked, Answered<Answer>, void>(
   "xmip/filterStructure",

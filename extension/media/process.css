@@ -1,168 +1,186 @@
-/* The Work Process designer's page (ADR-0066, amendment 2026-10-22), in the
-   editor's own theme: every color is one VS Code gives the webview, so the
-   designer is light, dark or high contrast as the editor is. */
-
-body {
-    margin: 0;
-    padding: 0 12px 12px;
-    color: var(--vscode-foreground);
-    background: var(--vscode-editor-background);
-    font-family: var(--vscode-font-family);
-    font-size: var(--vscode-font-size);
-}
-
-#bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--vscode-panel-border);
-}
-
-#bar h1 {
-    font-size: 1.1em;
-    margin: 0;
-}
-
-#said.refused,
-.refused {
-    color: var(--vscode-errorForeground);
-}
-
-button {
-    color: var(--vscode-button-foreground);
-    background: var(--vscode-button-background);
-    border: none;
-    padding: 3px 8px;
-    cursor: pointer;
-}
-
-button:hover {
-    background: var(--vscode-button-hoverBackground);
-}
-
-button.armed {
-    outline: 2px solid var(--vscode-focusBorder);
-}
-
-input {
-    color: var(--vscode-input-foreground);
-    background: var(--vscode-input-background);
-    border: 1px solid var(--vscode-input-border, transparent);
-    font-family: inherit;
-    font-size: inherit;
-    padding: 2px 4px;
-    width: 100%;
-    box-sizing: border-box;
-}
+/* A Work Process drawn (ADR-0066, amendment 2026-10-22), in an editor of its
+   own or in place on the cluster's canvas: its steps and flows. Every color is one of the tokens of the Operations' stylesheet,
+   xmip.css, loaded before this one, as the cluster's canvas has them. */
 
 main.process {
     display: grid;
-    grid-template-columns: 11em 1fr 16em;
-    gap: 12px;
-    margin-top: 8px;
+    grid-template-columns: 13rem minmax(0, 1fr) 13rem;
+    gap: 0.5rem;
 }
 
-#palette {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-
-#canvas-holder {
+main.process > * {
     overflow: auto;
-    border: 1px solid var(--vscode-panel-border);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 6px;
 }
-
-#properties label {
+#canvas-holder.panning {
+    cursor: grabbing;
+}
+#canvas {
     display: block;
-    margin: 6px 0;
 }
 
-#properties h2 {
-    font-size: 1em;
-    margin: 4px 0 8px;
-}
-
-/* The shapes: a step's outline in the foreground, a chosen one in the
-   focus color, one that keeps the design from compiling in the error's. */
-.shape circle,
-.shape rect,
-.shape polygon {
-    fill: var(--vscode-editor-background);
-    stroke: var(--vscode-foreground);
-    stroke-width: 1.5;
-}
-
-.shape.terminal circle {
-    stroke-width: 4;
-}
-
-.shape circle.inner {
-    stroke-width: 1;
-}
-
-.shape.frame rect {
-    stroke-dasharray: 6 4;
-    fill: transparent;
-}
-
-.shape.chosen circle,
-.shape.chosen rect,
-.shape.chosen polygon {
-    stroke: var(--vscode-focusBorder);
-    stroke-width: 2.5;
-}
-
-.shape.refused circle,
-.shape.refused rect,
-.shape.refused polygon {
-    stroke: var(--vscode-errorForeground);
-}
-
-.shape text {
-    fill: var(--vscode-foreground);
-    text-anchor: middle;
-    font-size: 0.85em;
-    pointer-events: none;
-}
-
-.shape text.glyph {
-    text-anchor: start;
-}
-
-.shape text.mark {
-    font-size: 1.4em;
-}
-
+/* The steps: outlined as the canvas's parts are, a chosen one in the accent,
+   one that keeps the design from compiling in red. */
 .shape {
     cursor: move;
 }
-
-/* A step, a flow or the canvas reached by the keyboard shows it, in the
-   editor's focus color. */
-.shape:focus-visible,
-polyline.flow:focus-visible,
-#canvas:focus-visible {
-    outline: 1px solid var(--vscode-focusBorder);
+.shape circle,
+.shape rect,
+.shape polygon {
+    fill: var(--paper);
+    stroke: var(--muted);
+    stroke-width: 2;
+}
+.shape.terminal circle {
+    stroke-width: 4;
+}
+.shape circle.inner {
+    stroke-width: 1;
+}
+.shape.frame rect {
+    fill: transparent;
+    stroke-dasharray: 6 4;
+}
+.shape:hover :is(circle, rect, polygon) {
+    stroke: var(--accent);
+}
+.shape.refused :is(circle, rect, polygon) {
+    stroke: var(--red);
+}
+.shape.chosen :is(circle, rect, polygon),
+.shape:focus-visible :is(circle, rect, polygon) {
+    stroke: var(--accent);
+    stroke-width: 3.5;
+}
+.shape text {
+    fill: var(--text);
+    font-size: 12px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+.shape text.glyph {
+    text-anchor: start;
+}
+.shape text.beside {
+    text-anchor: start;
+}
+.shape text.mark {
+    font-size: 18px;
 }
 
 polyline.flow {
     fill: none;
-    stroke: var(--vscode-foreground);
-    stroke-width: 1.5;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    opacity: 0.85;
     cursor: pointer;
 }
-
 polyline.flow.default {
     stroke-dasharray: 2 3;
 }
-
-polyline.flow.chosen {
-    stroke: var(--vscode-focusBorder);
-    stroke-width: 2.5;
+polyline.flow:is(.chosen, :hover, :focus-visible) {
+    stroke-width: 3.5;
+    opacity: 1;
+}
+#arrow path {
+    fill: var(--accent);
 }
 
-#arrow path {
-    fill: var(--vscode-foreground);
+/* What the keyboard reached says so by its own outline above. */
+.shape:focus-visible, polyline.flow:focus-visible {
+    outline: none;
+}
+#canvas:focus {
+    outline: none;
+}
+#canvas-holder:has(#canvas:focus-visible) {
+    border-color: var(--accent);
+}
+
+/* The ports left and right of the drawing: each a box holding its
+   Subscriptions, dashed while something in it is still open. */
+.ports {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem;
+}
+.ports h2 {
+    margin: 0;
+    font-size: 0.85rem;
+}
+.ports .hint {
+    margin: 0;
+}
+.port {
+    flex: none;
+    background: var(--ground);
+    border: 1.5px solid var(--muted);
+    border-radius: 6px;
+}
+.port.open {
+    border-color: var(--yellow);
+    border-style: dashed;
+}
+.port ul {
+    margin: 0;
+    padding: 0 0.25rem 0.25rem;
+    list-style: none;
+}
+.port button {
+    display: block;
+    width: 100%;
+    padding: 0.25rem 0.4rem;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    text-align: left;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.port button > * {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.port small {
+    color: var(--muted);
+}
+.port .subscription {
+    background: var(--paper);
+    border-color: var(--line);
+    margin-top: 0.2rem;
+}
+.port .subscription > * {
+    white-space: nowrap;
+}
+.port.open .end small, .port .subscription.open small {
+    color: var(--burnt);
+}
+.port button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+    background: var(--accent-tint);
+    border-color: var(--accent);
+    outline: none;
+}
+.ports select {
+    flex: none;
+    width: 100%;
+}
+.unassigned summary {
+    color: var(--muted);
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.unassigned .port {
+    margin-top: 0.4rem;
+}
+@media (max-width: 760px) {
+    main.process {
+        grid-template-columns: 9rem minmax(0, 1fr) 9rem;
+    }
 }

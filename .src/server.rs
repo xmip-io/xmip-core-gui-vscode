@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use xaudit::program_audit::ProgramAudit;
 
 use crate::designer::{self, Unanswered};
-use crate::diagnostic;
+use crate::diagnostic::{self, ERROR};
 use crate::loader::Loader;
 use crate::model::Model;
 use crate::{language, process, settings};
@@ -164,16 +164,17 @@ impl Server {
             return;
         };
 
-        let diagnostics = match self.loader.validated(text) {
-            Ok((validation, _)) => diagnostic::diagnostics(&validation.report, text),
-            Err(reason) => {
-                let message = format!("{NAME}: {reason}");
-                vec![diagnostic::diagnostic(
-                    &message,
-                    &diagnostic::range(0, 0, text),
-                )]
-            }
+        let found = match self.loader.runtime() {
+            Ok(runtime) => crate::canvas::diagnostics(runtime, text),
+            Err(reason) => Err(Unanswered::Unavailable(reason)),
         };
+        let diagnostics = found.unwrap_or_else(|why| {
+            if let Unanswered::Unavailable(reason) = &why {
+                self.loader.failed("validate", reason);
+            }
+            let message = format!("{NAME}: {why}");
+            vec![diagnostic::diagnostic(&message, ERROR, None, text)]
+        });
 
         out.push(publish_diagnostics(uri, &diagnostics));
     }
@@ -213,15 +214,14 @@ impl Server {
         let document = params["text"]
             .as_str()
             .or_else(|| self.documents.get(uri_of(params)).map(String::as_str));
-        // The Work Process designer needs no runtime: its design formats are
-        // the language server's own (`process_design`).
+        let runtime = match self.loader.runtime() {
+            Ok(runtime) => runtime,
+            Err(reason) => return response(id, &refused(&reason.to_string())),
+        };
         let answered = if process::METHODS.contains(&method) {
-            process::answer(method, params, document)
+            process::answer(runtime, method, params, document)
         } else {
-            match self.loader.runtime() {
-                Ok(runtime) => designer::answer(runtime, method, params, document),
-                Err(reason) => return response(id, &refused(&reason.to_string())),
-            }
+            designer::answer(runtime, method, params, document)
         };
 
         match answered {
@@ -483,8 +483,9 @@ mod tests {
         assert_eq!(out[0]["error"]["message"], NOT_NAMED);
     }
 
-    /// A designer's refusal is its result, never an error: by the design
-    /// format, and by a runtime the server was told none of.
+    /// A designer's refusal is its result, never an error, the Work Process
+    /// designer's as the cluster file's: both ask the runtime, and a server
+    /// told none says so.
     #[test]
     fn a_designer_request_refused_answers_the_refusal_as_its_result() {
         let (audit, _audit) = audit("refused");
@@ -495,11 +496,7 @@ mod tests {
         );
         assert_eq!(out[0]["id"], 8);
         assert!(out[0]["error"].is_null(), "{}", out[0]);
-        assert!(
-            out[0]["result"]["refused"]
-                .as_str()
-                .is_some_and(|why| !why.is_empty())
-        );
+        assert_eq!(out[0]["result"]["refused"], NOT_NAMED);
 
         let (out, _) = handle(
             &mut target,

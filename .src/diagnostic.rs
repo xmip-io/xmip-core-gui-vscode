@@ -1,161 +1,58 @@
-//! The runtime's validation report as Language Server Protocol diagnostics.
+//! What is wrong with a text as Language Server Protocol diagnostics.
 //!
-//! `xmip_validate_v1` answers with one problem per line, in the words
-//! `xmip-core-configure` and the execution-tree validator use. This turns each
-//! problem into a diagnostic the editor can show: at the line the problem
-//! names when it names one, otherwise at the top of the document.
+//! The runtime says each problem and where in the text it is put right
+//! (`xmip_cluster_check_v1`), in bytes; the canvas adds what a design still
+//! lacks. Here each becomes a diagnostic the editor shows at that place, or
+//! over the first line where the whole file has it.
 
 use serde_json::{Value, json};
 
-/// The diagnostics for a report over the document `text` it came from. Empty
-/// for an empty report: a clean document publishes an empty list, which is
-/// how the editor clears what it showed before.
-#[must_use]
-pub(crate) fn diagnostics(report: &str, text: &str) -> Vec<Value> {
-    problems(report)
-        .iter()
-        .map(|problem| {
-            let (line, character) = position(problem);
-            diagnostic(problem, &range(line, character, text))
-        })
-        .collect()
-}
+use crate::text::range;
 
-/// One diagnostic with a message and a range, as the protocol shapes it.
-/// Severity 1 is Error: the runtime reports nothing it would start with.
+/// The runtime would not start a node with it: the protocol's Error.
+pub(crate) const ERROR: u8 = 1;
+/// Something still open that keeps nothing from running: Information.
+pub(crate) const INFORMATION: u8 = 3;
+
+/// `message` as a diagnostic at the bytes `at` of `text`.
 #[must_use]
-pub(crate) fn diagnostic(message: &str, range: &Value) -> Value {
+pub(crate) fn diagnostic(message: &str, severity: u8, at: Option<[usize; 2]>, text: &str) -> Value {
+    let at = at.unwrap_or_else(|| [0, text.lines().next().map_or(0, str::len)]);
     json!({
-        "range": range,
-        "severity": 1,
+        "range": range(text, at),
+        "severity": severity,
         "source": "xmip",
         "message": message,
     })
-}
-
-/// A range covering one whole line of `text`, or an empty range at the line's
-/// start when the document is shorter than the report claims.
-#[must_use]
-pub(crate) fn range(line: u32, character: u32, text: &str) -> Value {
-    let end = text
-        .lines()
-        .nth(line as usize)
-        .map_or(character, |content| {
-            u32::try_from(content.chars().count()).unwrap_or(u32::MAX)
-        })
-        .max(character);
-
-    json!({
-        "start": { "line": line, "character": character },
-        "end": { "line": line, "character": end },
-    })
-}
-
-/// The problems in a report, one per line — except a parse failure, which the
-/// runtime reports alone because nothing is built from text that does not
-/// parse, and whose message spans several lines with a source snippet in the
-/// middle. That prefix is the runtime's own wording, in `service.rs` of
-/// `xmip-core-runtime`.
-fn problems(report: &str) -> Vec<&str> {
-    let trimmed = report.trim();
-
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-
-    if trimmed.starts_with("configuration parse failed") {
-        return vec![trimmed];
-    }
-
-    trimmed
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect()
-}
-
-/// Zero-based line and character from a problem that says `line N` and
-/// perhaps `column M`, the way a TOML parse error does. `(0, 0)` otherwise.
-fn position(problem: &str) -> (u32, u32) {
-    let line = number_after(problem, "line ").map_or(0, |n| n.saturating_sub(1));
-    let character = number_after(problem, "column ").map_or(0, |n| n.saturating_sub(1));
-
-    (line, character)
-}
-
-fn number_after(text: &str, marker: &str) -> Option<u32> {
-    let rest = &text[text.find(marker)? + marker.len()..];
-    let digits = rest
-        .find(|letter: char| !letter.is_ascii_digit())
-        .unwrap_or(rest.len());
-
-    rest[..digits].parse().ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const DOCUMENT: &str = "[service]\nname = \"edge\"\ndata = \"../data/one\"\n";
+    const DOCUMENT: &str = "[service]\nname = \"édge\"\n";
 
     #[test]
-    fn a_report_with_three_lines_is_three_diagnostics() {
-        let report = "first problem\nsecond problem at line 2\nthird problem\n";
-        let found = diagnostics(report, DOCUMENT);
-
-        assert_eq!(found.len(), 3);
-        assert_eq!(found[0]["message"], "first problem");
-        assert_eq!(found[0]["range"]["start"]["line"], 0);
+    fn a_problem_is_shown_at_its_bytes_in_the_editor_s_positions() {
+        let found = diagnostic("said", ERROR, Some([17, 24]), DOCUMENT);
         assert_eq!(
-            found[0]["range"]["end"]["character"], 9,
-            "the whole first line"
+            found["range"]["start"],
+            json!({ "line": 1, "character": 7 })
         );
+        assert_eq!(found["range"]["end"], json!({ "line": 1, "character": 13 }));
         assert_eq!(
-            found[1]["range"]["start"]["line"], 1,
-            "line 2 named, zero-based"
-        );
-        assert_eq!(found[1]["range"]["end"]["character"], 13);
-        assert_eq!(found[2]["range"]["start"]["line"], 0, "no line named");
-        assert_eq!(found[2]["severity"], 1);
-        assert_eq!(found[2]["source"], "xmip");
-    }
-
-    #[test]
-    fn an_empty_report_is_an_empty_list() {
-        assert_eq!(diagnostics("", DOCUMENT), [] as [Value; 0]);
-        assert_eq!(diagnostics("\n  \n", DOCUMENT), [] as [Value; 0]);
-    }
-
-    #[test]
-    fn a_parse_failure_is_one_diagnostic_at_the_line_and_column_it_names() {
-        let report = "configuration parse failed: TOML parse error at line 3, column 8\n  |\n\
-                      3 | data = \"../data/one\n  |        ^\ninvalid basic string\n";
-        let found = diagnostics(report, DOCUMENT);
-
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0]["range"]["start"]["line"], 2);
-        assert_eq!(found[0]["range"]["start"]["character"], 7);
-        assert_eq!(found[0]["range"]["end"]["character"], 20);
-        assert!(
-            found[0]["message"]
-                .as_str()
-                .expect("text")
-                .contains("invalid basic string")
+            (&found["severity"], &found["message"]),
+            (&json!(1), &json!("said"))
         );
     }
 
     #[test]
-    fn a_line_beyond_the_document_gets_an_empty_range_there() {
-        let found = diagnostics("missing at line 40, column 3", DOCUMENT);
-
-        assert_eq!(found[0]["range"]["start"]["line"], 39);
-        assert_eq!(found[0]["range"]["start"]["character"], 2);
-        assert_eq!(found[0]["range"]["end"]["character"], 2);
-    }
-
-    #[test]
-    fn a_line_with_no_number_after_it_is_line_zero() {
-        assert_eq!(position("the line is wrong"), (0, 0));
-        assert_eq!(position("at line 0"), (0, 0));
+    fn one_with_no_place_or_a_place_beyond_the_text_is_still_shown() {
+        let whole = diagnostic("said", INFORMATION, None, DOCUMENT);
+        assert_eq!(whole["range"]["end"], json!({ "line": 0, "character": 9 }));
+        let beyond = diagnostic("said", ERROR, Some([18, 900]), DOCUMENT);
+        assert_eq!(beyond["range"]["end"], json!({ "line": 2, "character": 0 }));
+        let empty = diagnostic("said", ERROR, None, "");
+        assert_eq!(empty["range"]["end"], json!({ "line": 0, "character": 0 }));
     }
 }

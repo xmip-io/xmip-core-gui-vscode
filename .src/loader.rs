@@ -4,7 +4,8 @@
 //!
 //! What it does to the runtime is audited (ADR-0062): a library loaded as
 //! `load-runtime`, and a library that could not be loaded or a validation
-//! the runtime could not answer as a failure of `load-runtime` or `validate`
+//! the runtime could not answer as a failure of `load-runtime` or `validate`,
+//! and a design format it would not take as one of `carry-design-format`
 //! — once per reason, because the server retries on every keystroke and the
 //! same reason a hundred times is one failure.
 
@@ -77,6 +78,12 @@ impl Loader {
             BTreeMap::from([("library".to_owned(), library)]),
         ));
         self.audited = None;
+        // A runtime built before design formats were carried still validates
+        // and answers the rest, so it is kept.
+        if let Err(reason) = loaded.carry_formats() {
+            crate::said(format_args!("{reason}"));
+            self.failed("carry-design-format", &reason);
+        }
         Ok(loaded)
     }
 

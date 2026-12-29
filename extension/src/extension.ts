@@ -6,6 +6,7 @@
 // one cluster.xmip, registered here and carried in designer.ts; it holds no
 // rule either. The Work Process designer (ADR-0066, amendment 2026-10-22)
 // draws a .bpmn design and is carried in process.ts, ruleless too. The
+// Toolbox and the Properties beside either are docked.ts's. The
 // commands that create, rename and delete (commands.ts) ask what the server
 // says to ask and run the server's command.
 //
@@ -21,6 +22,7 @@ import {
 } from "vscode-languageclient/node";
 import { registerCommands } from "./commands.js";
 import { ClusterDesigner, viewType } from "./designer.js";
+import { Docked } from "./docked.js";
 import { integrationCommands } from "./integration.js";
 import { ProcessDesigner, processViewType } from "./process.js";
 import { validate } from "./requests.js";
@@ -41,6 +43,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Verifi
   const output = vscode.window.createOutputChannel("Xmip", { log: true });
   const running = (): LanguageClient | undefined => client;
 
+  const docked = new Docked(context.extensionUri, context.workspaceState);
+  const designer = new ClusterDesigner(context.extensionUri, running, docked);
   context.subscriptions.push(
     output,
     vscode.lm.registerMcpServerDefinitionProvider("xmip.tools", {
@@ -57,15 +61,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Verifi
     vscode.commands.registerCommand("xmip.validate", () => validated(output)),
     vscode.commands.registerCommand("xmip.openDesigner", () => openDesigner()),
     vscode.commands.registerCommand("xmip.openOperations", () => openOperations()),
+    ...docked.registered(),
     ...registerCommands(running),
     ...integrationCommands(running),
-    vscode.window.registerCustomEditorProvider(
-      viewType,
-      new ClusterDesigner(context.extensionUri, running),
-    ),
+    vscode.window.registerCustomEditorProvider(viewType, designer),
     vscode.window.registerCustomEditorProvider(
       processViewType,
-      new ProcessDesigner(context.extensionUri, running),
+      new ProcessDesigner(context.extensionUri, running, docked),
     ),
     vscode.workspace.onDidChangeConfiguration((change) => {
       if (restarting.some((setting) => change.affectsConfiguration(setting))) {

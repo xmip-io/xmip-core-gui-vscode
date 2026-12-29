@@ -75,6 +75,30 @@ export function inside(shape: Shape): boolean {
   return !round(shape) && !diamond(shape);
 }
 
+/** Whether a flow leaves the shape beneath or comes from above: its caption stands beside it. */
+export function upright(shape: Shape, diagram: Diagram): boolean {
+  return diagram.flows.some((flow) => {
+    const [first, second] = flow.waypoints;
+    const [last, before] = [flow.waypoints.at(-1), flow.waypoints.at(-2)];
+    return (flow.source === shape.id && first !== undefined && first[0] === second?.[0])
+      || (flow.target === shape.id && last !== undefined && last[0] === before?.[0]);
+  });
+}
+
+/** `words` in lines of at most `most` letters; a longer word has its own. */
+export function wrapped(words: string, most: number): readonly string[] {
+  const lines: string[] = [];
+  for (const word of words.split(/\s+/u)) {
+    const last = lines.at(-1);
+    if (last !== undefined && last.length + 1 + word.length <= most) {
+      lines[lines.length - 1] = `${last} ${word}`;
+    } else {
+      lines.push(word);
+    }
+  }
+  return lines;
+}
+
 /** A flow its design draws no waypoints for: from center to center. */
 export function straight(flow: Flow, diagram: Diagram): readonly Point[] {
   const center = (id: string): Point => {

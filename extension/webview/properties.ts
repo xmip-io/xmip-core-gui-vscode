@@ -4,19 +4,29 @@
 // is an edit xmip-lsp makes. The step declares its editable properties.
 
 import type { Call, Diagram, Shape } from "./diagram.js";
-import { button, byId, edit, html } from "./dom.js";
+import { button, byId, html, redraw } from "./dom.js";
 
-const properties = byId("properties");
+const properties = byId("view");
 
-function field(label: string, value: string, change: (value: string) => void): HTMLElement {
-  const row = html("label", label);
+/** One row: its label and the text it holds, change told what is typed. */
+export function field(label: string, value: string, change: (value: string) => void): HTMLElement {
+  const row = html("label", undefined, "property");
+  row.dataset["key"] = label;
   const input = html("input");
   input.value = value;
   input.addEventListener("change", () => {
     change(input.value);
   });
-  row.append(input);
+  row.append(html("span", label), input);
   return row;
+}
+
+function remove(id: string): HTMLElement {
+  const made = button("Remove", () => {
+    redraw({ edit: "remove", id });
+  });
+  made.className = "act";
+  return made;
 }
 
 /** The panel for what is `chosen`, a step or a flow by its identifier, or the process. */
@@ -26,27 +36,32 @@ export function drawProperties(diagram: Diagram, chosen: string | undefined): vo
   const flow = diagram.flows.find((candidate) => candidate.id === chosen);
   if (shape !== undefined) {
     properties.append(
-      html("h2", shape.id),
+      html("h2", shape.name === "" ? shape.id : shape.name),
+      html("p", shape.kind),
       field("Name", shape.name, (name) => {
-        edit({ edit: "rename", id: shape.id, name });
+        redraw({ edit: "rename", id: shape.id, name });
       }),
     );
     shapeProperties(shape);
-    properties.append(button("Remove", () => {
-      edit({ edit: "remove", id: shape.id });
-    }));
+    properties.append(remove(shape.id));
   } else if (flow !== undefined) {
     properties.append(
       html("h2", flow.id),
+      html("p", "Flow"),
       field("Condition", flow.condition ?? "", (condition) => {
-        edit({ edit: "condition", flow: flow.id, condition: condition === "" ? null : condition });
+        redraw({
+          edit: "condition",
+          flow: flow.id,
+          condition: condition === "" ? null : condition,
+        });
       }),
     );
-    properties.append(button("Remove", () => {
-      edit({ edit: "remove", id: flow.id });
-    }));
+    properties.append(remove(flow.id));
   } else {
-    properties.append(html("h2", diagram.process === "" ? "No process yet" : diagram.process));
+    properties.append(
+      html("h2", diagram.process === "" ? "No process yet" : diagram.process),
+      html("p", "Work Process. Select a step or a flow."),
+    );
   }
   for (const problem of diagram.problems) {
     properties.append(html("p", `${problem.at}: ${problem.why}`, "refused"));
@@ -55,7 +70,7 @@ export function drawProperties(diagram: Diagram, chosen: string | undefined): vo
 
 function shapeProperties(shape: Shape): void {
   const extension = (name: string, value: object | null): void => {
-    edit({ edit: "extension", id: shape.id, name, value });
+    redraw({ edit: "extension", id: shape.id, name, value });
   };
   if (shape.presentation.properties.includes("call")) {
     const call = shape.call ?? { module: "", unit: "", settings: [] };
@@ -89,7 +104,7 @@ function shapeProperties(shape: Shape): void {
   }
   if (shape.presentation.properties.includes("duration")) {
     properties.append(field("Duration", shape.timer ?? "", (duration) => {
-      edit({ edit: "timer", id: shape.id, duration });
+      redraw({ edit: "timer", id: shape.id, duration });
     }));
   }
 }
