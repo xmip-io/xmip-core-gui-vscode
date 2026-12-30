@@ -27,7 +27,7 @@ window.addEventListener("message", (event: MessageEvent<ToView>) => {
   // A step has no lines to choose and is opened nowhere, and nothing is lit for a tool.
   if (message.type === "held" || message.type === "chose" || message.type === "entered") return;
   if (message.type === "diagram") {
-    byId("inside").textContent = `Xmip Work Process ${message.answer.process}`;
+    byId("inside").textContent = `Work Process ${message.answer.process}`;
   }
   received(message);
 });

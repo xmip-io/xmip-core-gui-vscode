@@ -198,7 +198,7 @@
       },
       {
         "viewType": "xmip.processDesigner",
-        "displayName": "Xmip Work Process designer",
+        "displayName": "Work Process designer",
         "selector": [
           {
             "filenamePattern": "*.bpmn"

@@ -31,8 +31,8 @@ const processPage: Page = {
   script: "process.js",
   styles: ["out/webview/xmip.css", "media/process.css", "media/designer.css"],
   as: "inside",
-  title: "Xmip Work Process designer",
-  body: `<header id="bar"><h1 id="inside">Xmip Work Process</h1>
+  title: "Work Process designer",
+  body: `<header id="bar"><h1 id="inside">Work Process</h1>
 ${scaleBar}
 ${dockBar}
 <button type="button" class="act" id="compile"

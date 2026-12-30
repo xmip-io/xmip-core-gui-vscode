@@ -284,7 +284,7 @@ the page drawn again is where the developer left it.
 
 A Work Process is designed in VS Code and, at the end of the day, is a
 compiled piece executed when called upon (the owner, 2026-10-22; ADR-0066,
-amendment 2026-10-22). A `.bpmn` file opens in the **Xmip Work Process
+amendment 2026-10-22). A `.bpmn` file opens in the **Work Process
 designer**, the default editor for it: a Business Process Model and Notation
 (BPMN) 2.0 diagram, saved as standard BPMN 2.0 XML with its diagram
 interchange (BPMN DI), so every other BPMN tool opens what is drawn

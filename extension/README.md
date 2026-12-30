@@ -259,7 +259,7 @@ Database keeps it, set with `xmip secret <name> --set --kind password`,
 name, and a key a Location does not read, are reported where they are
 written. The extension reaches no node, so it suggests no secret's names.
 
-A `.bpmn` file opens in the **Xmip Work Process designer**: a Work Process
+A `.bpmn` file opens in the **Work Process designer**: a Work Process
 drawn in Business Process Model and Notation (BPMN) 2.0 and saved as
 standard BPMN 2.0 XML with its diagram, so other BPMN tools open it. Add
 steps by dragging them from the Toolbox, drag them, connect them, and set a step's unit call,

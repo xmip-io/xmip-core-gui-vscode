@@ -48,7 +48,7 @@ void test("the page loads the process script and stylesheet by nonce, nothing in
     assert.ok(webview.html.includes(`href="webview:/extension/${style}.css"`), style);
   }
   assert.match(webview.html, /<body class="themed inside">/);
-  assert.match(webview.html, /<title>Xmip Work Process designer<\/title>/);
+  assert.match(webview.html, /<title>Work Process designer<\/title>/);
   assert.doesNotMatch(webview.html, /<script(?![^>]*src=)/);
 });
 
