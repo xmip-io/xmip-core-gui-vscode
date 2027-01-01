@@ -121,7 +121,7 @@ const ORDERS: &str = "# The cluster's one file.\n[service]\nshort_name = \"Demo\
     [[xmip_applications.work_processes]]\nname = \"Approval\"\n\n\
     [[xmip_applications.send_ports]]\nname = \"Billing\"\nsend_locations = [\"First\"]\n\n\
     [[xmip_applications.subscriptions]]\nid = \"bills\"\n\
-    destination = { send-port = \"Billing\" }\nfilter = \"MessageType = 'Order'\"\n";
+    destination = { send-port = \"Billing\" }\nfilter = 'message.MessageType == \"Order\"'\n";
 
 fn marked(part: &Value, words: &str) -> bool {
     let marks = part["marks"].as_array().expect("marks").iter();

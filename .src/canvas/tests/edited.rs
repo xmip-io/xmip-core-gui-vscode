@@ -77,7 +77,9 @@ fn copied_parts_are_pasted_under_new_names_joined_as_they_were() {
         desk.text
     );
     assert_eq!(
-        desk.text.matches("MessageType = 'Order'").count(),
+        desk.text
+            .matches("message.MessageType == \"Order\"")
+            .count(),
         2,
         "{}",
         desk.text

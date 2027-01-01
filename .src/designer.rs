@@ -302,7 +302,7 @@ mod tests {
                           [[xmip_applications.send_ports]]\nname = \"Billing\"\n\n\
                           [[xmip_applications.subscriptions]]\nid = \"billing\"\n\
                           destination = { send-port = \"Billing\" }\n\
-                          filter = \"MessageType = 'Order'\"\n";
+                          filter = 'message.MessageType == \"Order\"'\n";
 
     fn edited(runtime: &Runtime, edit: &Value) -> String {
         let answered =
@@ -403,10 +403,13 @@ mod tests {
                 "send-port:Billing"
             ]
         );
-        assert_eq!(routes["nodes"][1]["summary"], "MessageType = 'Order'");
+        assert_eq!(
+            routes["nodes"][1]["summary"],
+            "message.MessageType == \"Order\""
+        );
         assert_eq!(routes["edges"].as_array().expect("edges").len(), 2);
-        assert_eq!(routes["operators"][0], "=");
-        assert_eq!(routes["kinds"][3], "expression");
+        assert_eq!(routes["operators"][0], "==");
+        assert_eq!(routes["kinds"][4], "expression");
         assert_eq!(
             of("receive-location")["entries"][0]["section"],
             json!(["receive_locations", "drop"])
@@ -475,7 +478,7 @@ mod tests {
     #[test]
     fn a_filter_goes_to_its_structure_and_back_byte_for_byte() {
         let Some(runtime) = built() else { return };
-        let filter = "exists Urgent or not Amount < 10";
+        let filter = "message.Urgent.is_some() || !(message.Amount < 10)";
 
         let structure = answer(
             &runtime,
@@ -525,11 +528,11 @@ mod tests {
         let filtered = edited(
             &runtime,
             &of_orders(&json!({ "set-filter": { "subscription": "billing",
-            "filter": { "shape": "condition", "property": "Amount", "operator": ">",
+            "filter": { "shape": "condition", "property": "message.Amount", "operator": ">",
                         "value": "1000", "kind": "integer" } } })),
         );
         assert!(
-            filtered.contains("filter = \"Amount > 1000\"\n"),
+            filtered.contains("filter = \"message.Amount > 1000\"\n"),
             "{filtered}"
         );
 

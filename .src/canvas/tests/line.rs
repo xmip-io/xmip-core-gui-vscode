@@ -44,11 +44,11 @@ fn a_drawn_line_is_a_subscription_with_its_own_filter_and_ends_that_are_led() {
     assert_eq!(made["selected"], json!([line["id"]]));
     assert_eq!(line["from"], desk.part("In")["id"]);
 
-    let filter = json!({ "shape": "condition", "property": "Amount", "operator": ">",
+    let filter = json!({ "shape": "condition", "property": "message.Amount", "operator": ">",
                          "value": "1000", "kind": "integer" });
     desk.done(&json!({ "filter": { "line": line["id"], "filter": filter } }));
     assert!(
-        desk.text.contains("filter = \"Amount > 1000\""),
+        desk.text.contains("filter = \"message.Amount > 1000\""),
         "{}",
         desk.text
     );
@@ -69,7 +69,7 @@ fn a_drawn_line_is_a_subscription_with_its_own_filter_and_ends_that_are_led() {
     );
     let line = desk.lines("subscription").pop().expect("a line");
     assert_eq!(line["from"], from);
-    assert_eq!(line["summary"], "Amount > 1000", "{line}");
+    assert_eq!(line["summary"], "message.Amount > 1000", "{line}");
 
     desk.drop(&kind("send-port-group"), None, [600.0, 500.0]);
     desk.connect("In", "Send Port Group");

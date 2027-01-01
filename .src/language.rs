@@ -290,7 +290,7 @@ mod tests {
              [[xmip_applications.send_ports]]\nname = \"Billing\"\n\n\
              [[xmip_applications.subscriptions]]\nid = \"billing\"\n\
              destination = {{ send-port = \"Billing\" }}\n\
-             filter = \"MessageType = 'Order'\"\n\n\
+             filter = 'message.MessageType == \"Order\"'\n\n\
              [[applications]]\nname = \"Orders\"\n\n\
              [[applications.receive_locations]]\nname = \"OrdersIn\"\nnode = \"{first}\"\n\
              address = \"/in\"\n"

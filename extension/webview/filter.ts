@@ -86,7 +86,7 @@ export function part(shown: Part, put: Put, editing: Editing): HTMLElement {
 function row(shown: Condition, put: Put, editing: Editing): HTMLElement {
   const line = html("div", undefined, "row");
   const property = html("input");
-  property.placeholder = "property";
+  property.placeholder = "message.Amount";
   property.value = shown.property;
   property.addEventListener("input", () => {
     shown.property = property.value;

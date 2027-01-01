@@ -76,7 +76,10 @@ fn a_port_left_for_later_is_not_published_until_its_end_is_chosen() {
         // The others keep their filters meanwhile.
         let bills = desk.lines("subscription");
         let bills = bills.iter().find(|line| line["name"] == "bills");
-        assert_eq!(bills.expect("bills")["summary"], "MessageType = 'Order'");
+        assert_eq!(
+            bills.expect("bills")["summary"],
+            "message.MessageType == \"Order\""
+        );
 
         let end = if side == "receives" { "In" } else { "Billing" };
         desk.port("Approval", side, &[&made["selected"][0]], Some(end));
@@ -101,11 +104,11 @@ fn a_subscription_between_two_work_processes_is_one_in_a_port_of_each() {
     assert_eq!(held(&first["publishes"]), held(&second["receives"]));
     assert_eq!(second["receives"][0]["name"], "Approval");
     // Its filter, set from either, is the one filter.
-    let filter = json!({ "shape": "condition", "property": "Amount", "operator": ">",
+    let filter = json!({ "shape": "condition", "property": "message.Amount", "operator": ">",
                          "value": "4", "kind": "integer" });
     desk.done(&json!({ "filter": { "line": held(&first["publishes"]), "filter": filter } }));
     let one = desk.of("Work Process")["receives"][0]["subscriptions"][0].clone();
-    assert_eq!(one["summary"], "Amount > 4");
+    assert_eq!(one["summary"], "message.Amount > 4");
     assert!(one.get("open").is_none(), "{one}");
 }
 

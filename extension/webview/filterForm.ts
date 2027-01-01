@@ -43,7 +43,7 @@ export function filterForm(
   const rows = html("div");
   const expression = html("textarea");
   expression.spellcheck = false;
-  expression.placeholder = "MessageType = 'Order' and Amount > 1000";
+  expression.placeholder = "message.MessageType == \"Order\" && message.Amount > 1000";
   expression.setAttribute("aria-label", "Filter as text");
   const apply = (): void => {
     gesture({ filter: { line: line.id, filter: working } });
